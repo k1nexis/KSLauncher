@@ -72,7 +72,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.3.0";
+    private const string CurrentVersion = "0.3.1";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -98,7 +98,6 @@ public partial class MainWindow : Window
         ApplyAccentTheme();
         UpdatePendingColorPreview();
         InitializeSocialAndServers();
-        BlockAdDomainsInHosts();
         _ = InitializeAsync();
     }
 
@@ -194,7 +193,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.0");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.1");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -558,37 +557,47 @@ public partial class MainWindow : Window
         string? logContent = null;
         string explanation = "Игра завершилась с ошибкой. Проверьте лог сбоя ниже.";
 
-        var crashDir = Path.Combine(instanceRoot, "crash-reports");
-        if (Directory.Exists(crashDir))
-        {
-            var crashFiles = Directory.GetFiles(crashDir, "crash-*.txt")
-                .Select(f => new FileInfo(f))
-                .OrderByDescending(f => f.LastWriteTimeUtc)
-                .ToList();
+        var searchRoots = new[] { instanceRoot, MinecraftService.ResolveGameRoot(instanceRoot) }
+            .Where(Directory.Exists)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
-            if (crashFiles.Count > 0 && (DateTime.UtcNow - crashFiles[0].LastWriteTimeUtc).TotalMinutes < 30)
+        var crashCandidates = new List<FileInfo>();
+        foreach (var rootDir in searchRoots)
+        {
+            var crashDir = Path.Combine(rootDir, "crash-reports");
+            if (Directory.Exists(crashDir))
             {
-                try
-                {
-                    logContent = File.ReadAllText(crashFiles[0].FullName);
-                }
-                catch { }
+                crashCandidates.AddRange(Directory.GetFiles(crashDir, "crash-*.txt").Select(f => new FileInfo(f)));
             }
+            crashCandidates.AddRange(Directory.GetFiles(rootDir, "hs_err_pid*.log").Select(f => new FileInfo(f)));
+        }
+
+        var latestCrashFile = crashCandidates.OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+        if (latestCrashFile != null)
+        {
+            try
+            {
+                logContent = File.ReadAllText(latestCrashFile.FullName);
+            }
+            catch { }
         }
 
         if (string.IsNullOrWhiteSpace(logContent))
         {
-            var latestLog = Path.Combine(instanceRoot, "logs", "latest.log");
-            if (File.Exists(latestLog))
+            foreach (var rootDir in searchRoots)
             {
+                var latestLog = Path.Combine(rootDir, "logs", "latest.log");
+                if (!File.Exists(latestLog)) continue;
                 try
                 {
                     using var fs = new FileStream(latestLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                     var len = fs.Length;
-                    var offset = Math.Max(0, len - 40960);
+                    var offset = Math.Max(0, len - 49152);
                     fs.Seek(offset, SeekOrigin.Begin);
                     using var reader = new StreamReader(fs);
                     logContent = reader.ReadToEnd();
+                    if (!string.IsNullOrWhiteSpace(logContent)) break;
                 }
                 catch { }
             }
@@ -606,28 +615,50 @@ public partial class MainWindow : Window
 
         bool isModCrash = false;
 
-        if (logContent.Contains("net.fabricmc.loader.impl.FormattedException") ||
-            logContent.Contains("ModResolutionException") ||
-            logContent.Contains("Incompatible mod set") ||
-            logContent.Contains("Incompatible mods found"))
+        if (logContent.Contains("DuplicateModsException", StringComparison.OrdinalIgnoreCase) ||
+            logContent.Contains("Found duplicate mods", StringComparison.OrdinalIgnoreCase) ||
+            logContent.Contains("Duplicate mod id", StringComparison.OrdinalIgnoreCase))
         {
             isModCrash = true;
-            explanation = "Ошибка загрузчика Fabric: обнаружены несовместимые версии модов или конфликт зависимостей.";
+            explanation = "Обнаружены дубликаты одного и того же мода в папке mods. Починка автоматически отключит лишние копии.";
         }
-        else if (logContent.Contains("requires") && (logContent.Contains("fabric-api") || logContent.Contains("fabric")))
+        else if (logContent.Contains("Missing or unsupported mandatory dependencies", StringComparison.OrdinalIgnoreCase) ||
+                 logContent.Contains("needs language provider", StringComparison.OrdinalIgnoreCase) ||
+                 (logContent.Contains("requires", StringComparison.OrdinalIgnoreCase) &&
+                  (logContent.Contains("of mod '", StringComparison.OrdinalIgnoreCase) ||
+                   logContent.Contains("fabric-api", StringComparison.OrdinalIgnoreCase) ||
+                   logContent.Contains("kotlinforforge", StringComparison.OrdinalIgnoreCase))))
         {
             isModCrash = true;
-            explanation = "Для работы установленных модов требуется библиотека Fabric API. Функция «Починить сборку» автоматически скачает совместимый Fabric API с Modrinth.";
+            explanation = "Не хватает обязательной библиотеки или мода-зависимости (например Fabric API, Kotlin for Forge и т.п.). «Починить сборку» постарается докачать её автоматически.";
         }
-        else if (logContent.Contains("DuplicateModsException"))
+        else if (logContent.Contains("net.fabricmc.loader.impl.FormattedException") ||
+                 logContent.Contains("ModResolutionException") ||
+                 logContent.Contains("Incompatible mod set") ||
+                 logContent.Contains("Incompatible mods found") ||
+                 logContent.Contains("ModLoadingException"))
         {
             isModCrash = true;
-            explanation = "Обнаружены дубликаты файлов одного и того же мода в папке mods. Починка изолирует повреждённые копии.";
+            explanation = $"Ошибка загрузчика {loader}: обнаружены несовместимые моды или конфликт версий. «Починить сборку» проверит моды и отключит проблемные.";
         }
-        else if (logContent.Contains("org.spongepowered.asm.mixin") || logContent.Contains("MixinTransformationException"))
+        else if (logContent.Contains("org.spongepowered.asm.mixin") ||
+                 logContent.Contains("MixinTransformationException") ||
+                 logContent.Contains("MixinApplyError") ||
+                 logContent.Contains("IllegalAccessError"))
         {
             isModCrash = true;
-            explanation = "Критический сбой Mixin: один из модов попытался модифицировать внутренний код игры и вызвал конфликт.";
+            explanation = "Критический сбой Mixin / несовместимость мода с версией загрузчика. Починка определит проблемный мод и перенесёт его в _disabled_mods.";
+        }
+        else if (logContent.Contains("UnsupportedClassVersionError"))
+        {
+            isModCrash = true;
+            explanation = "Выбрана неподходящая версия Java для этой версии Minecraft/модов. Выберите Java 8 (для 1.12.2–1.16.5) или Java 17/21 (для 1.17+) в настройках.";
+        }
+        else if (logContent.Contains("OpenAL64.dll", StringComparison.OrdinalIgnoreCase) ||
+                 logContent.Contains("EXCEPTION_ACCESS_VIOLATION", StringComparison.OrdinalIgnoreCase))
+        {
+            isModCrash = true;
+            explanation = "Сбой нативной библиотеки аудио/графики. Починка проверит целостность файлов и библиотек запуска.";
         }
         else if (logContent.Contains("java.lang.OutOfMemoryError"))
         {
@@ -635,6 +666,7 @@ public partial class MainWindow : Window
             explanation = "Нехватка оперативной памяти Java при инициализации модов. Увеличьте ползунок выделения ОЗУ в настройках.";
         }
         else if (loader.Equals("fabric", StringComparison.OrdinalIgnoreCase) ||
+                 loader.Equals("quilt", StringComparison.OrdinalIgnoreCase) ||
                  loader.Equals("forge", StringComparison.OrdinalIgnoreCase) ||
                  loader.Equals("neoforge", StringComparison.OrdinalIgnoreCase))
         {
@@ -814,7 +846,12 @@ public partial class MainWindow : Window
             var instanceRoot = customInstanceRoot ?? _minecraft.GetInstanceRoot(version, loader);
             var (isModCrash, explanation, logContent) = AnalyzeCrash(instanceRoot, version, loader);
 
-            if (isModCrash || ex.Message.Contains("mod", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("fabric", StringComparison.OrdinalIgnoreCase))
+            if (isModCrash ||
+                ex.Message.Contains("mod", StringComparison.OrdinalIgnoreCase) ||
+                ex.Message.Contains("fabric", StringComparison.OrdinalIgnoreCase) ||
+                ex.Message.Contains("forge", StringComparison.OrdinalIgnoreCase) ||
+                ex.Message.Contains("quilt", StringComparison.OrdinalIgnoreCase) ||
+                loader is "fabric" or "forge" or "neoforge" or "quilt")
             {
                 _lastCrashReport = !string.IsNullOrWhiteSpace(logContent) ? logContent : ex.ToString();
                 _lastCrashExplanation = !string.IsNullOrWhiteSpace(explanation) ? explanation : ex.Message;
@@ -1230,61 +1267,6 @@ del ""%~f0"" >nul 2>&1
         }
     }
 
-    private static void BlockAdDomainsInHosts()
-    {
-        // Блокируем рекламные домены Forge (adfocus.us / adf.ly) в hosts-файле
-        // ВАЖНО: files.minecraftforge.net НЕ блокируем — это CDN библиотек Forge
-        try
-        {
-            const string hostsPath = @"C:\Windows\System32\drivers\etc\hosts";
-            var domainsToBlock = new[]
-            {
-                "adfocus.us", "www.adfocus.us",
-                "adf.ly", "www.adf.ly",
-                "adfoc.us", "www.adfoc.us",
-                "adfoc.us"
-            };
-
-            string current = "";
-            try { current = File.ReadAllText(hostsPath); } catch { return; }
-
-            var toAdd = domainsToBlock
-                .Where(d => !current.Contains(d))
-                .Select(d => $"127.0.0.1 {d}")
-                .ToList();
-
-            if (toAdd.Count == 0) return;
-
-            var newContent = string.Join(Environment.NewLine, toAdd);
-
-            // Прямая запись (лаунчер может иметь права)
-            try
-            {
-                File.AppendAllText(hostsPath, Environment.NewLine + newContent + Environment.NewLine);
-                return;
-            }
-            catch { }
-
-            // Если нет прав — через bat + runas
-            try
-            {
-                var bat = Path.Combine(Path.GetTempPath(), "ks_block_ads.bat");
-                var lines = toAdd.Select(e => $"echo {e}>>%WINDIR%\\System32\\drivers\\etc\\hosts");
-                File.WriteAllText(bat, "@echo off\r\n" + string.Join("\r\n", lines) + "\r\ndel \"%~f0\"");
-                var psi = new ProcessStartInfo("cmd.exe", $"/c \"{bat}\"")
-                {
-                    Verb = "runas",
-                    UseShellExecute = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
-                using var proc = Process.Start(psi);
-                proc?.WaitForExit(5000);
-            }
-            catch { }
-        }
-        catch { }
-    }
-
     private async Task CheckForUpdateSilentlyAsync()
     {
         // Если пользователь нажал "Напомнить позже" и срок не истёк — пропускаем
@@ -1565,7 +1547,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.1");
 
             foreach (var jar in jars)
             {
@@ -1622,7 +1604,9 @@ del ""%~f0"" >nul 2>&1
 
                     StatusText.Text = $"Обновление: {fileName} → {newFileName}...";
                     var modBytes = await http.GetByteArrayAsync(downloadUrl);
-                    await System.IO.File.WriteAllBytesAsync(newPath, modBytes);
+                    var tempPath = newPath + ".download";
+                    await System.IO.File.WriteAllBytesAsync(tempPath, modBytes);
+                    System.IO.File.Move(tempPath, newPath, overwrite: true);
 
                     // Удаляем старый JAR если имя изменилось
                     if (!string.Equals(jar, newPath, StringComparison.OrdinalIgnoreCase))

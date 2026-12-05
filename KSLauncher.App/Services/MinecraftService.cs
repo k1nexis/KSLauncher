@@ -6,12 +6,17 @@ using CmlLib.Core.ModLoaders.FabricMC;
 using CmlLib.Core.ModLoaders.QuiltMC;
 using ForgeInstaller = CmlForge::CmlLib.Core.Installer.Forge.ForgeInstaller;
 using ForgeInstallOptions = CmlForge::CmlLib.Core.Installer.Forge.ForgeInstallOptions;
-using NeoForgeInstaller = CmlLib.Core.Installer.NeoForge.NeoForgeInstaller;
+using ForgeVersion = CmlForge::CmlLib.Core.Installer.Forge.Versions.ForgeVersion;
+using NeoForgeInstaller = CmlForge::CmlLib.Core.Installer.NeoForge.NeoForgeInstaller;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace KSLauncher.App.Services;
 
@@ -21,6 +26,54 @@ public sealed class MinecraftService
     public InstanceManager Instances { get; private set; }
     public JavaService Java { get; } = new();
     public GameLogService Logs { get; } = new();
+
+    private static readonly string SharedBaseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KSLauncher", "shared");
+    private static readonly string SharedRuntimeDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KSLauncher", "runtime");
+
+    private static readonly HashSet<string> CoreModIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "minecraft", "forge", "neoforge", "fmlcore", "javafml", "lowcodefml", "mclanguage",
+        "fabricloader", "fabric-loader", "fabric", "fabric-api", "quilt_loader", "quilted_fabric_api",
+        "java", "mixinextras", "optifine"
+    };
+
+    private static readonly Dictionary<string, string> KnownModrinthSlugs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["fabric"] = "fabric-api",
+        ["fabric-api"] = "fabric-api",
+        ["fabric-language-kotlin"] = "fabric-language-kotlin",
+        ["kotlinforforge"] = "kotlin-for-forge",
+        ["cloth-config"] = "cloth-config",
+        ["cloth-config2"] = "cloth-config",
+        ["architectury"] = "architectury-api",
+        ["geckolib"] = "geckolib",
+        ["geckolib3"] = "geckolib",
+        ["curios"] = "curios",
+        ["trinkets"] = "trinkets",
+        ["citadel"] = "citadel",
+        ["moonlight"] = "moonlight",
+        ["balm"] = "balm",
+        ["collective"] = "collective",
+        ["puzzleslib"] = "puzzles-lib",
+        ["yacl"] = "yacl",
+        ["yet_another_config_lib_v3"] = "yacl",
+        ["placebo"] = "placebo",
+        ["iceberg"] = "iceberg",
+        ["bookshelf"] = "bookshelf-lib",
+        ["creativecore"] = "creativecore",
+        ["playeranimator"] = "playeranimator",
+        ["patchouli"] = "patchouli",
+        ["jei"] = "jei",
+        ["rei"] = "rei",
+        ["roughlyenoughitems"] = "rei",
+        ["jade"] = "jade",
+        ["ferritecore"] = "ferrite-core",
+        ["sodium"] = "sodium",
+        ["iris"] = "iris",
+        ["owo"] = "owo-lib",
+        ["cardinal-components"] = "cardinal-components-api",
+        ["cardinal-components-base"] = "cardinal-components-api"
+    };
 
     public MinecraftService(string? customInstancesRoot = null)
     {
@@ -39,12 +92,94 @@ public sealed class MinecraftService
 
     public string GetInstanceRoot(string version, string loader) => Path.Combine(InstancesRoot, $"{version}-{loader.ToLowerInvariant()}");
 
+    /// <summary>
+    /// Возвращает детерминированную ASCII-директорию запуска для инстанса.
+    /// Java/CmlLib падают на путях с кириллицей, поэтому такие пути отображаются в %LocalAppData%\KSLauncher\shared\inst_&lt;hash&gt;.
+    /// </summary>
+    public static string ResolveGameRoot(string instanceRoot)
+    {
+        if (!instanceRoot.Any(c => c > 127))
+            return instanceRoot;
+
+        var normalized = Path.GetFullPath(instanceRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).ToLowerInvariant();
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)))[..12].ToLowerInvariant();
+        return Path.Combine(SharedBaseDir, $"inst_{hash}");
+    }
+
+    private static MinecraftPath CreateMinecraftPath(string instanceRoot)
+    {
+        Directory.CreateDirectory(SharedBaseDir);
+        Directory.CreateDirectory(SharedRuntimeDir);
+
+        var gameRoot = ResolveGameRoot(instanceRoot);
+        Directory.CreateDirectory(gameRoot);
+
+        return new MinecraftPath(gameRoot)
+        {
+            Runtime = SharedRuntimeDir
+        };
+    }
+
+    private static void SyncNonAsciiInstanceJunctions(string root, string gameRoot)
+    {
+        if (string.Equals(root, gameRoot, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        foreach (var folderName in new[] { "mods", "config", "resourcepacks", "saves", "shaderpacks", "screenshots", "logs", "crash-reports" })
+        {
+            var src = Path.Combine(root, folderName);
+            var dst = Path.Combine(gameRoot, folderName);
+
+            if (folderName is "logs" or "crash-reports" && !Directory.Exists(src) && !Directory.Exists(dst))
+            {
+                Directory.CreateDirectory(src);
+            }
+
+            if (Directory.Exists(src) && !Directory.Exists(dst) && !File.Exists(dst))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "cmd.exe",
+                        Arguments = $"/c mklink /J \"{dst}\" \"{src}\"",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    })?.WaitForExit(3000);
+                }
+                catch { }
+            }
+        }
+
+        try
+        {
+            var optSrc = Path.Combine(root, "options.txt");
+            var optDst = Path.Combine(gameRoot, "options.txt");
+            if (File.Exists(optSrc) && File.Exists(optDst))
+            {
+                if (File.GetLastWriteTimeUtc(optDst) > File.GetLastWriteTimeUtc(optSrc))
+                    File.Copy(optDst, optSrc, overwrite: true);
+                else
+                    File.Copy(optSrc, optDst, overwrite: true);
+            }
+            else if (File.Exists(optSrc))
+            {
+                File.Copy(optSrc, optDst, overwrite: true);
+            }
+            else if (File.Exists(optDst))
+            {
+                File.Copy(optDst, optSrc, overwrite: true);
+            }
+        }
+        catch { }
+    }
+
     public async Task<Process> LaunchAsync(
-        string version, 
-        string loader, 
-        MSession session, 
-        int ramMb, 
-        bool stringDeduplication, 
+        string version,
+        string loader,
+        MSession session,
+        int ramMb,
+        bool stringDeduplication,
         string? authlibInjectorPath = null,
         string? customInstanceRoot = null,
         string? gameLanguage = null,
@@ -66,59 +201,24 @@ public sealed class MinecraftService
             : GetInstanceRoot(version, loader);
 
         Directory.CreateDirectory(root);
+        var path = CreateMinecraftPath(root);
+        var gameRoot = path.BasePath;
+
+        SyncNonAsciiInstanceJunctions(root, gameRoot);
         ConfigureLanguage(root, gameLanguage);
         ConfigureChunkPerformance(root);
-        AutoRemoveIncompatibleMods(root, msg => Logs.Append(msg));
-
-        // Shared ASCII path for libraries/versions/assets/runtime — Java fails to load JARs from Cyrillic paths
-        var sharedBase = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KSLauncher", "shared");
-        var sharedRuntime = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KSLauncher", "runtime");
-        Directory.CreateDirectory(sharedBase);
-        Directory.CreateDirectory(sharedRuntime);
-
-        // If instance root has non-ASCII chars (Cyrillic), mirror mods/config/saves into ASCII game dir
-        bool rootHasNonAscii = root.Any(c => c > 127);
-        string gameRoot = root;
-        if (rootHasNonAscii)
+        if (!string.Equals(root, gameRoot, StringComparison.OrdinalIgnoreCase))
         {
-            // Use a stable ASCII alias based on instance folder name hash
-            var instanceAlias = "inst_" + Math.Abs(root.GetHashCode()).ToString("x8");
-            gameRoot = Path.Combine(sharedBase, instanceAlias);
-            Directory.CreateDirectory(gameRoot);
-
-            // Mirror mods, config, resourcepacks, saves folders via junction points (no file copying needed)
-            foreach (var folderName in new[] { "mods", "config", "resourcepacks", "saves", "shaderpacks", "screenshots" })
-            {
-                var src = Path.Combine(root, folderName);
-                var dst = Path.Combine(gameRoot, folderName);
-                if (Directory.Exists(src) && !Directory.Exists(dst) && !File.Exists(dst))
-                {
-                    // Create junction (directory symlink) — no file copy needed, works instantly
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "cmd.exe",
-                        Arguments = $"/c mklink /J \"{dst}\" \"{src}\"",
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    })?.WaitForExit(3000);
-                }
-            }
-            // Also copy options.txt if present
-            var optSrc = Path.Combine(root, "options.txt");
-            var optDst = Path.Combine(gameRoot, "options.txt");
-            if (File.Exists(optSrc) && !File.Exists(optDst))
-                File.Copy(optSrc, optDst);
+            ConfigureLanguage(gameRoot, gameLanguage);
+            ConfigureChunkPerformance(gameRoot);
         }
 
-        // MinecraftPath uses ASCII gameRoot — libraries/versions downloaded here, game runs from here
-        var path = new MinecraftPath(gameRoot)
-        {
-            Runtime = sharedRuntime
-        };
+        AutoRemoveIncompatibleMods(root, msg => Logs.Append(msg));
+
         var parameters = MinecraftLauncherParameters.CreateDefault(path);
         var launcher = new MinecraftLauncher(parameters);
 
-        launcher.FileProgressChanged += (sender, args) =>
+        launcher.FileProgressChanged += (_, args) =>
         {
             if (args.TotalTasks > 0)
             {
@@ -127,7 +227,7 @@ public sealed class MinecraftService
             }
         };
 
-        launcher.ByteProgressChanged += (sender, args) =>
+        launcher.ByteProgressChanged += (_, args) =>
         {
             if (args.TotalBytes > 0)
             {
@@ -146,10 +246,6 @@ public sealed class MinecraftService
             jvmArguments.Add(new MArgument($"-javaagent:{authlibInjectorPath}={authlibInjectorApiUrl}"));
         }
 
-        // Подключаем оптимизированный набор аргументов JVM:
-        // - Задействование ВСЕХ ядер и потоков процессора
-        // - AlwaysPreTouch для исключения лагов при создании мира
-        // - Тюнинг G1GC с минимальными задержками (MaxGCPauseMillis=35) для плавной генерации и прогрузки чанков
         foreach (var opt in JvmTuning.GetOptimizedJvmArguments(stringDeduplication))
         {
             jvmArguments.Add(new MArgument(opt));
@@ -161,7 +257,7 @@ public sealed class MinecraftService
             MaximumRamMb = ramMb,
             MinimumRamMb = Math.Min(1024, ramMb),
             GameLauncherName = "KSLauncher",
-            GameLauncherVersion = "0.3.0",
+            GameLauncherVersion = "0.3.1",
             ExtraJvmArguments = jvmArguments,
             ServerIp = string.IsNullOrWhiteSpace(serverIp) ? null : serverIp.Trim(),
             ServerPort = serverPort > 0 ? serverPort : 25565
@@ -183,8 +279,10 @@ public sealed class MinecraftService
         Logs.Clear();
         Logs.Append($"Подготовка запуска {version} ({loader})...");
         Logs.Append($"Каталог инстанса: {root}");
+        if (!string.Equals(root, gameRoot, StringComparison.OrdinalIgnoreCase))
+            Logs.Append($"ASCII-каталог запуска: {gameRoot}");
         Logs.Append($"Ядер CPU задействовано: {Environment.ProcessorCount} (все активны)");
-        Logs.Append($"Оптимизация чанков и создания мира (G1GC + AlwaysPreTouch): ВКЛЮЧЕНА");
+        Logs.Append("Оптимизация чанков и создания мира (G1GC + AlwaysPreTouch): ВКЛЮЧЕНА");
         if (!string.IsNullOrWhiteSpace(javaPath)) Logs.Append($"Используется Java: {javaPath}");
 
         var process = await launcher.InstallAndBuildProcessAsync(launchVersion, options);
@@ -209,7 +307,7 @@ public sealed class MinecraftService
             "fabric" => await new FabricInstaller(new HttpClient()).Install(version, path),
             "quilt" => await new QuiltInstaller(new HttpClient()).Install(version, path),
             "forge" => await InstallForgeAsync(version, launcher, path),
-            "neoforge" => await new NeoForgeInstaller(launcher).Install(version),
+            "neoforge" => await InstallNeoForgeAsync(version, launcher, path),
             "vanilla" => version,
             _ => throw new ArgumentException($"Неизвестный загрузчик: {loader}")
         };
@@ -225,181 +323,736 @@ public sealed class MinecraftService
         return false;
     }
 
+    private static bool IsForgeCdnBlockedInHosts()
+    {
+        try
+        {
+            const string hostsPath = @"C:\Windows\System32\drivers\etc\hosts";
+            if (!File.Exists(hostsPath)) return false;
+
+            foreach (var rawLine in File.ReadAllLines(hostsPath))
+            {
+                var line = rawLine.Split('#')[0].Trim();
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                if (line.Contains("files.minecraftforge.net", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static bool IsInstalledVersionValid(MinecraftPath path, string versionId)
+    {
+        var jsonFile = Path.Combine(path.Versions, versionId, $"{versionId}.json");
+        if (!File.Exists(jsonFile)) return false;
+        try
+        {
+            var text = File.ReadAllText(jsonFile);
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            using var doc = JsonDocument.Parse(text);
+            return doc.RootElement.ValueKind == JsonValueKind.Object;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static async Task<string> InstallForgeAsync(string version, MinecraftLauncher launcher, MinecraftPath path)
     {
-        string? existingVersion = null;
-
         if (Directory.Exists(path.Versions))
         {
-            existingVersion = Directory.GetDirectories(path.Versions)
+            var candidates = Directory.GetDirectories(path.Versions)
                 .Select(Path.GetFileName)
-                .FirstOrDefault(d => d != null && d.StartsWith($"{version}-forge", StringComparison.OrdinalIgnoreCase));
-        }
+                .Where(d => d != null && d.StartsWith($"{version}-forge", StringComparison.OrdinalIgnoreCase))
+                .ToList();
 
-        string installedVersion;
-        if (!string.IsNullOrWhiteSpace(existingVersion))
-        {
-            // Forge уже установлен — пропускаем установку и InstallAsync полностью.
-            // launcher.InstallAsync тоже открывает adfocus для Forge-библиотек,
-            // поэтому когда всё уже скачано — не вызываем его вообще.
-            installedVersion = existingVersion!;
-
-            // Всё равно проверяем launchwrapper через перехват браузера
-            var browserNames2 = new[] { "chrome", "firefox", "msedge", "opera", "brave", "iexplore" };
-            var pidsBefore2 = System.Diagnostics.Process.GetProcesses()
-                .Where(p => { try { return browserNames2.Any(b => p.ProcessName.ToLowerInvariant().Contains(b)); } catch { return false; } })
-                .Select(p => p.Id)
-                .ToHashSet();
-
-            await launcher.InstallAsync(installedVersion);
-
-            await Task.Delay(800);
-            foreach (var proc in System.Diagnostics.Process.GetProcesses())
+            foreach (var existing in candidates)
             {
-                try
-                {
-                    if (!pidsBefore2.Contains(proc.Id) &&
-                        browserNames2.Any(b => proc.ProcessName.ToLowerInvariant().Contains(b)))
-                    {
-                        proc.Kill(entireProcessTree: true);
-                    }
-                }
-                catch { }
-            }
-        }
-        else
-        {
-            // Forge не найден — устанавливаем. Перехватываем браузер чтобы не открылась реклама.
-            // Запоминаем PID всех браузеров ДО установки, после — убиваем новые браузеры.
-            var browserNames = new[] { "chrome", "firefox", "msedge", "opera", "brave", "iexplore", "safari" };
-            var pidsBefore = System.Diagnostics.Process.GetProcesses()
-                .Where(p => { try { return browserNames.Any(b => p.ProcessName.ToLowerInvariant().Contains(b)); } catch { return false; } })
-                .Select(p => p.Id)
-                .ToHashSet();
+                if (existing != null && IsInstalledVersionValid(path, existing))
+                    return existing;
 
-            var forge = new ForgeInstaller(launcher);
-            installedVersion = await forge.Install(version, new ForgeInstallOptions { SkipIfAlreadyInstalled = true });
-
-            // Задержка чтобы браузер успел запуститься, затем убиваем новые процессы браузера (adfocus.us / Opera GX)
-            await Task.Delay(800);
-            foreach (var proc in System.Diagnostics.Process.GetProcesses())
-            {
-                try
+                // Удаляем неполную/битую папку версии Forge, чтобы переустановить чисто
+                if (existing != null)
                 {
-                    if (!pidsBefore.Contains(proc.Id) &&
-                        browserNames.Any(b => proc.ProcessName.ToLowerInvariant().Contains(b)))
-                    {
-                        proc.Kill(entireProcessTree: true);
-                    }
+                    try { Directory.Delete(Path.Combine(path.Versions, existing), recursive: true); } catch { }
                 }
-                catch { /* браузер мог уже закрыться */ }
             }
         }
 
-        // Возвращаем версию (InstallAsync уже вызван внутри каждой ветки выше)
-        return installedVersion;
+        if (IsForgeCdnBlockedInHosts())
+        {
+            throw new InvalidOperationException(
+                "Загрузка Forge заблокирована записью files.minecraftforge.net в системном файле hosts. " +
+                "Запустите fix_hosts.bat из папки KSLauncher для очистки hosts.");
+        }
+
+        // Устанавливаем Forge напрямую через внутренний InstallerRunner с пустым колбэком вместо showAd(),
+        // чтобы CmlLib НИКОГДА не открывал рекламный сайт (adfoc.us) в браузере и не требовались hosts/PowerShell.
+        var forge = new ForgeInstaller(launcher);
+        var versions = await forge.GetForgeVersions(version);
+        var forgeVersion = versions.FirstOrDefault(v => v.IsRecommendedVersion)
+            ?? versions.FirstOrDefault(v => v.IsLatestVersion)
+            ?? versions.FirstOrDefault()
+            ?? throw new InvalidOperationException($"Не найдена версия Forge для Minecraft {version}.");
+
+        var options = new ForgeInstallOptions { SkipIfAlreadyInstalled = true };
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var mapper = typeof(ForgeInstaller).GetField("_installerMapper", flags)?.GetValue(forge);
+        var runner = typeof(ForgeInstaller).GetField("_runner", flags)?.GetValue(forge);
+
+        if (mapper != null && runner != null)
+        {
+            var createInstallerMethod = mapper.GetType().GetMethod("CreateInstaller", [typeof(ForgeVersion)]);
+            var runnerInstallMethod = runner.GetType().GetMethod("Install");
+            if (createInstallerMethod != null && runnerInstallMethod != null)
+            {
+                var installer = createInstallerMethod.Invoke(mapper, [forgeVersion]);
+                if (installer != null)
+                {
+                    var taskObj = runnerInstallMethod.Invoke(
+                        runner,
+                        [forgeVersion.MinecraftVersionName, installer, options, new Action(() => { })]);
+                    if (taskObj is Task<string> installTask)
+                    {
+                        return await installTask;
+                    }
+                }
+            }
+        }
+
+        // Безопасный fallback на случай обновления CmlLib
+        return await forge.Install(forgeVersion, options);
+    }
+
+    private static async Task<string> InstallNeoForgeAsync(string version, MinecraftLauncher launcher, MinecraftPath path)
+    {
+        if (Directory.Exists(path.Versions))
+        {
+            var existing = Directory.GetDirectories(path.Versions)
+                .Select(Path.GetFileName)
+                .FirstOrDefault(d => d != null && d.Contains("neoforge", StringComparison.OrdinalIgnoreCase)
+                    && d.Contains(version, StringComparison.OrdinalIgnoreCase));
+
+            if (existing != null && IsInstalledVersionValid(path, existing))
+                return existing;
+        }
+
+        // NeoForgeInstaller из CmlLib.Core.Installer.Forge использует InstallerRunner без showAd()
+        var neoForge = new NeoForgeInstaller(launcher);
+        return await neoForge.Install(version, new ForgeInstallOptions { SkipIfAlreadyInstalled = true });
     }
 
     public async Task<string> RepairInstanceAsync(string instanceRoot, string version, string loader, Action<string>? onProgress = null)
     {
+        var actions = new List<string>();
+        Directory.CreateDirectory(instanceRoot);
+        var gameRoot = ResolveGameRoot(instanceRoot);
+        Directory.CreateDirectory(gameRoot);
+        SyncNonAsciiInstanceJunctions(instanceRoot, gameRoot);
+
+        // 1. Очистка временных/недокачанных файлов
         onProgress?.Invoke("Очистка повреждённых временных файлов...");
-        if (!Directory.Exists(instanceRoot))
-        {
-            Directory.CreateDirectory(instanceRoot);
-        }
+        int deletedTempCount = CleanTempFiles(instanceRoot);
+        if (!string.Equals(instanceRoot, gameRoot, StringComparison.OrdinalIgnoreCase))
+            deletedTempCount += CleanTempFiles(gameRoot);
 
-        int deletedTempCount = 0;
-        foreach (var file in Directory.GetFiles(instanceRoot, "*.*", SearchOption.AllDirectories))
-        {
-            var ext = Path.GetExtension(file).ToLowerInvariant();
-            if (ext is ".download" or ".tmp" or ".crdownload" || Path.GetFileName(file).StartsWith(".~"))
-            {
-                try { File.Delete(file); deletedTempCount++; } catch { }
-            }
-        }
-
-        int repairedModsCount = 0;
         var modsFolder = Path.Combine(instanceRoot, "mods");
+        var disabledFolder = Path.Combine(instanceRoot, "_disabled_mods");
+        int brokenModsCount = 0;
+        int disabledIncompatibleCount = 0;
+        int disabledDuplicatesCount = 0;
+        int disabledWrongLoaderCount = 0;
+        int downloadedDepsCount = 0;
+
+        // 2. Проверка целостности ZIP/JAR всех модов
         if (Directory.Exists(modsFolder))
         {
-            onProgress?.Invoke("Проверка модов на целостность...");
+            onProgress?.Invoke("Проверка .jar файлов модов на целостность...");
             foreach (var jar in Directory.GetFiles(modsFolder, "*.jar"))
             {
                 var info = new FileInfo(jar);
-                if (info.Length == 0)
-                {
-                    try { File.Delete(jar); repairedModsCount++; } catch { }
-                    continue;
-                }
-
-                try
-                {
-                    using var zip = ZipFile.OpenRead(jar);
-                    var entry = zip.Entries.FirstOrDefault();
-                }
-                catch
+                bool valid = info.Length > 0;
+                if (valid)
                 {
                     try
                     {
-                        var corruptedPath = jar + ".broken";
-                        if (File.Exists(corruptedPath)) File.Delete(corruptedPath);
-                        File.Move(jar, corruptedPath);
-                        repairedModsCount++;
+                        using var zip = ZipFile.OpenRead(jar);
+                        _ = zip.Entries.FirstOrDefault();
                     }
-                    catch { }
+                    catch
+                    {
+                        valid = false;
+                    }
+                }
+
+                if (!valid)
+                {
+                    if (DisableModFile(jar, disabledFolder, appendBrokenSuffix: true))
+                    {
+                        brokenModsCount++;
+                        actions.Add($"Отключён повреждённый JAR: {Path.GetFileName(jar)}");
+                    }
+                }
+            }
+
+            // 3. Отключение известных несовместимых модов
+            AutoRemoveIncompatibleMods(instanceRoot, msg =>
+            {
+                disabledIncompatibleCount++;
+                actions.Add(msg);
+            });
+
+            // 4. Проверка совместимости загрузчика и дубликатов modId
+            onProgress?.Invoke("Проверка дубликатов и совместимости модов с загрузчиком...");
+            var modMetas = ReadAllModMetadata(modsFolder);
+            bool hasSinytraConnector = modMetas.Any(m => m.ModIds.Any(id =>
+                id.Equals("connectormod", StringComparison.OrdinalIgnoreCase) ||
+                id.Equals("connector", StringComparison.OrdinalIgnoreCase) ||
+                id.Equals("sinytra_connector", StringComparison.OrdinalIgnoreCase)));
+
+            if (!loader.Equals("vanilla", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var meta in modMetas)
+                {
+                    if (!File.Exists(meta.FilePath)) continue;
+
+                    bool wrongLoader = false;
+                    string reason = "";
+
+                    if (loader is "fabric" or "quilt")
+                    {
+                        if (!meta.IsFabric && !meta.IsQuilt && (meta.IsForge || meta.IsNeoForge))
+                        {
+                            wrongLoader = true;
+                            reason = $"Мод для Forge/NeoForge в сборке {loader}";
+                        }
+                    }
+                    else if (loader is "forge" or "neoforge" && !hasSinytraConnector)
+                    {
+                        if (!meta.IsForge && !meta.IsNeoForge && (meta.IsFabric || meta.IsQuilt))
+                        {
+                            wrongLoader = true;
+                            reason = $"Мод для Fabric/Quilt в сборке {loader}";
+                        }
+                    }
+
+                    if (wrongLoader && DisableModFile(meta.FilePath, disabledFolder))
+                    {
+                        disabledWrongLoaderCount++;
+                        actions.Add($"Отключён мод другого загрузчика ({reason}): {Path.GetFileName(meta.FilePath)}");
+                    }
+                }
+
+                // Повторно считываем оставшиеся моды для поиска дубликатов
+                modMetas = ReadAllModMetadata(modsFolder);
+                var byPrimaryId = new Dictionary<string, List<ModJarMetadata>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var meta in modMetas)
+                {
+                    var primaryId = meta.PrimaryModId;
+                    if (string.IsNullOrWhiteSpace(primaryId) || CoreModIds.Contains(primaryId))
+                        continue;
+
+                    if (!byPrimaryId.TryGetValue(primaryId, out var list))
+                    {
+                        list = [];
+                        byPrimaryId[primaryId] = list;
+                    }
+                    list.Add(meta);
+                }
+
+                foreach (var (modId, group) in byPrimaryId)
+                {
+                    if (group.Count <= 1) continue;
+
+                    // Оставляем самую свежую версию / файл, остальные переносим в _disabled_mods
+                    var ordered = group
+                        .OrderByDescending(m => ParseModVersion(m.Version))
+                        .ThenByDescending(m => File.GetLastWriteTimeUtc(m.FilePath))
+                        .ToList();
+
+                    for (int i = 1; i < ordered.Count; i++)
+                    {
+                        if (DisableModFile(ordered[i].FilePath, disabledFolder))
+                        {
+                            disabledDuplicatesCount++;
+                            actions.Add($"Отключён дубликат мода '{modId}': {Path.GetFileName(ordered[i].FilePath)}");
+                        }
+                    }
+                }
+            }
+
+            // 5. Анализ последнего лога сбоя / crash-report
+            var crashText = ReadLatestCrashText(instanceRoot, gameRoot);
+            if (!string.IsNullOrWhiteSpace(crashText) && !loader.Equals("vanilla", StringComparison.OrdinalIgnoreCase))
+            {
+                onProgress?.Invoke("Анализ лога ошибки и поиск недостающих зависимостей...");
+
+                var currentMetas = ReadAllModMetadata(modsFolder);
+                var installedModIds = currentMetas.SelectMany(m => m.ModIds).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                // 5a. Поиск отсутствующих зависимостей
+                var missingDeps = ExtractMissingDependenciesFromCrash(crashText);
+                foreach (var depId in missingDeps)
+                {
+                    if (CoreModIds.Contains(depId) && !depId.Equals("fabric-api", StringComparison.OrdinalIgnoreCase) && !depId.Equals("fabric", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var normalizedId = depId.Equals("fabric", StringComparison.OrdinalIgnoreCase) ? "fabric-api" : depId;
+                    if (installedModIds.Contains(normalizedId) || installedModIds.Contains(depId))
+                        continue;
+
+                    onProgress?.Invoke($"Скачивание недостающей зависимости: {normalizedId}...");
+                    var downloaded = await TryInstallModrinthDependencyAsync(normalizedId, version, loader, modsFolder);
+                    if (downloaded != null)
+                    {
+                        downloadedDepsCount++;
+                        installedModIds.Add(normalizedId);
+                        actions.Add($"Скачана отсутствующая зависимость: {downloaded}");
+                    }
+                }
+
+                // 5b. Если в логе явно указан мод-виновник краша (и проблема не только в missing dep), отключаем его
+                if (downloadedDepsCount == 0)
+                {
+                    var culpritJars = FindCrashingModJarsFromCrash(crashText, currentMetas);
+                    foreach (var jarPath in culpritJars)
+                    {
+                        if (DisableModFile(jarPath, disabledFolder))
+                        {
+                            disabledIncompatibleCount++;
+                            actions.Add($"Отключён вызывающий сбой мод (по crash-логу): {Path.GetFileName(jarPath)}");
+                        }
+                    }
                 }
             }
         }
 
+        // 6. Проверка и переустановка загрузчика + библиотек в ТОМ ЖЕ MinecraftPath, что и при запуске
         onProgress?.Invoke($"Восстановление ядра {loader} и официальных библиотек...");
-        var sharedBase = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KSLauncher", "shared");
-        var sharedRuntime = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KSLauncher", "runtime");
-        Directory.CreateDirectory(sharedBase);
-        Directory.CreateDirectory(sharedRuntime);
-        var path = new MinecraftPath(sharedBase) { Runtime = sharedRuntime };
+        var path = CreateMinecraftPath(instanceRoot);
         var launcher = new MinecraftLauncher(path);
+
+        // Если JSON загрузчика повреждён — удаляем его папку для чистой переустановки
+        if (Directory.Exists(path.Versions) && !loader.Equals("vanilla", StringComparison.OrdinalIgnoreCase))
+        {
+            var loaderToken = loader.ToLowerInvariant();
+            foreach (var dir in Directory.GetDirectories(path.Versions))
+            {
+                var dirName = Path.GetFileName(dir);
+                if (dirName != null && dirName.Contains(loaderToken, StringComparison.OrdinalIgnoreCase) && !IsInstalledVersionValid(path, dirName))
+                {
+                    try { Directory.Delete(dir, recursive: true); } catch { }
+                }
+            }
+        }
 
         var launchVersion = await InstallLoaderAsync(version, loader, path, launcher);
         await launcher.InstallAsync(launchVersion);
 
-        string additionalModAdded = "";
+        // 7. Для Fabric гарантируем наличие Fabric API
         if (loader.Equals("fabric", StringComparison.OrdinalIgnoreCase) && Directory.Exists(modsFolder))
         {
-            var hasFabricApi = Directory.GetFiles(modsFolder, "fabric-api*.jar").Any();
+            var hasFabricApi = Directory.GetFiles(modsFolder, "fabric-api*.jar").Any()
+                || ReadAllModMetadata(modsFolder).Any(m => m.ModIds.Contains("fabric-api", StringComparer.OrdinalIgnoreCase));
             if (!hasFabricApi)
             {
                 onProgress?.Invoke("Добавление обязательного мода Fabric API...");
-                try
+                var downloaded = await TryInstallModrinthDependencyAsync("fabric-api", version, "fabric", modsFolder);
+                if (downloaded != null)
                 {
-                    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-                    http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.0");
-                    var searchUrl = $"https://api.modrinth.com/v2/project/fabric-api/version?game_versions=[\"{version}\"]&loaders=[\"fabric\"]";
-                    var jsonStr = await http.GetStringAsync(searchUrl);
-                    using var doc = JsonDocument.Parse(jsonStr);
-                    if (doc.RootElement.GetArrayLength() > 0)
-                    {
-                        var firstVer = doc.RootElement[0];
-                        var files = firstVer.GetProperty("files");
-                        if (files.GetArrayLength() > 0)
-                        {
-                            var fileObj = files[0];
-                            var downloadUrl = fileObj.GetProperty("url").GetString();
-                            var filename = fileObj.GetProperty("filename").GetString();
-                            if (!string.IsNullOrEmpty(downloadUrl) && !string.IsNullOrEmpty(filename))
-                            {
-                                var bytes = await http.GetByteArrayAsync(downloadUrl);
-                                await File.WriteAllBytesAsync(Path.Combine(modsFolder, filename), bytes);
-                                additionalModAdded = $"\n• Автоматически добавлен необходимый мод: {filename}";
-                            }
-                        }
-                    }
+                    downloadedDepsCount++;
+                    actions.Add($"Автоматически добавлен необходимый мод: {downloaded}");
                 }
-                catch { }
             }
         }
 
+        // 8. Архивируем старые crash-reports и сбрасываем ошибку в latest.log, чтобы индикатор сбоя исчез
+        ArchiveResolvedCrashLogs(instanceRoot);
+        if (!string.Equals(instanceRoot, gameRoot, StringComparison.OrdinalIgnoreCase))
+            ArchiveResolvedCrashLogs(gameRoot);
+
         onProgress?.Invoke("Сборка успешно починена!");
-        return $"Сборка починена успешно!\n• Очищено временных файлов: {deletedTempCount}\n• Проверены моды (исправлено/удалено битых: {repairedModsCount})\n• Загрузчик {loader} и библиотеки игры полностью переустановлены.{additionalModAdded}";
+
+        var sb = new StringBuilder();
+        sb.AppendLine("Сборка починена успешно!");
+        sb.AppendLine($"• Очищено временных файлов: {deletedTempCount}");
+        sb.AppendLine($"• Повреждённых модов отключено: {brokenModsCount}");
+        sb.AppendLine($"• Несовместимых/крашащих модов отключено: {disabledIncompatibleCount}");
+        if (disabledWrongLoaderCount > 0)
+            sb.AppendLine($"• Модов от другого загрузчика отключено: {disabledWrongLoaderCount}");
+        if (disabledDuplicatesCount > 0)
+            sb.AppendLine($"• Дубликатов модов отключено: {disabledDuplicatesCount}");
+        if (downloadedDepsCount > 0)
+            sb.AppendLine($"• Докачано недостающих зависимостей: {downloadedDepsCount}");
+        sb.AppendLine($"• Загрузчик {loader} и библиотеки игры проверены и восстановлены.");
+
+        if (actions.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Выполненные исправления:");
+            foreach (var act in actions.Take(10))
+                sb.AppendLine($"  — {act}");
+            if (actions.Count > 10)
+                sb.AppendLine($"  … и ещё {actions.Count - 10}");
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private static int CleanTempFiles(string folder)
+    {
+        if (!Directory.Exists(folder)) return 0;
+        int count = 0;
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder, "*.*", SearchOption.AllDirectories))
+            {
+                var ext = Path.GetExtension(file).ToLowerInvariant();
+                if (ext is ".download" or ".tmp" or ".crdownload" || Path.GetFileName(file).StartsWith(".~"))
+                {
+                    try { File.Delete(file); count++; } catch { }
+                }
+            }
+        }
+        catch { }
+        return count;
+    }
+
+    private static bool DisableModFile(string jarPath, string disabledFolder, bool appendBrokenSuffix = false)
+    {
+        try
+        {
+            if (!File.Exists(jarPath)) return false;
+            Directory.CreateDirectory(disabledFolder);
+            var fileName = Path.GetFileName(jarPath) + (appendBrokenSuffix ? ".broken" : "");
+            var dest = Path.Combine(disabledFolder, fileName);
+            if (File.Exists(dest))
+            {
+                File.Delete(jarPath);
+            }
+            else
+            {
+                File.Move(jarPath, dest);
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private sealed record ModJarMetadata(
+        string FilePath,
+        string? PrimaryModId,
+        string? Version,
+        HashSet<string> ModIds,
+        bool IsFabric,
+        bool IsQuilt,
+        bool IsForge,
+        bool IsNeoForge);
+
+    private static List<ModJarMetadata> ReadAllModMetadata(string modsFolder)
+    {
+        var result = new List<ModJarMetadata>();
+        if (!Directory.Exists(modsFolder)) return result;
+
+        foreach (var jar in Directory.GetFiles(modsFolder, "*.jar"))
+        {
+            try
+            {
+                using var zip = ZipFile.OpenRead(jar);
+                var modIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                string? primaryId = null;
+                string? modVersion = null;
+                bool isFabric = false, isQuilt = false, isForge = false, isNeoForge = false;
+
+                var fabricEntry = zip.GetEntry("fabric.mod.json");
+                if (fabricEntry != null)
+                {
+                    isFabric = true;
+                    using var stream = fabricEntry.Open();
+                    using var doc = JsonDocument.Parse(stream);
+                    if (doc.RootElement.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String)
+                    {
+                        var id = idEl.GetString()?.Trim();
+                        if (!string.IsNullOrEmpty(id))
+                        {
+                            primaryId ??= id;
+                            modIds.Add(id);
+                        }
+                    }
+                    if (doc.RootElement.TryGetProperty("version", out var verEl) && verEl.ValueKind == JsonValueKind.String)
+                        modVersion ??= verEl.GetString()?.Trim();
+                }
+
+                var quiltEntry = zip.GetEntry("quilt.mod.json");
+                if (quiltEntry != null)
+                {
+                    isQuilt = true;
+                    using var stream = quiltEntry.Open();
+                    using var doc = JsonDocument.Parse(stream);
+                    if (doc.RootElement.TryGetProperty("quilt_loader", out var ql) && ql.TryGetProperty("id", out var idEl))
+                    {
+                        var id = idEl.GetString()?.Trim();
+                        if (!string.IsNullOrEmpty(id))
+                        {
+                            primaryId ??= id;
+                            modIds.Add(id);
+                        }
+                        if (ql.TryGetProperty("version", out var verEl))
+                            modVersion ??= verEl.GetString()?.Trim();
+                    }
+                }
+
+                var neoTomlEntry = zip.GetEntry("META-INF/neoforge.mods.toml");
+                if (neoTomlEntry != null)
+                {
+                    isNeoForge = true;
+                    ParseModsToml(neoTomlEntry, modIds, ref primaryId, ref modVersion);
+                }
+
+                var forgeTomlEntry = zip.GetEntry("META-INF/mods.toml");
+                if (forgeTomlEntry != null)
+                {
+                    isForge = true;
+                    ParseModsToml(forgeTomlEntry, modIds, ref primaryId, ref modVersion);
+                }
+
+                result.Add(new ModJarMetadata(jar, primaryId, modVersion, modIds, isFabric, isQuilt, isForge, isNeoForge));
+            }
+            catch { }
+        }
+
+        return result;
+    }
+
+    private static void ParseModsToml(ZipArchiveEntry entry, HashSet<string> modIds, ref string? primaryId, ref string? modVersion)
+    {
+        using var stream = entry.Open();
+        using var reader = new StreamReader(stream);
+        var text = reader.ReadToEnd();
+
+        // Останавливаемся до секции [[dependencies.*]], чтобы не принять ID зависимости за сам мод
+        var depsIdx = text.IndexOf("[[dependencies", StringComparison.OrdinalIgnoreCase);
+        var headerPart = depsIdx > 0 ? text[..depsIdx] : text;
+
+        foreach (Match m in Regex.Matches(headerPart, @"(?m)^\s*modId\s*=\s*[""']([^""']+)[""']"))
+        {
+            var id = m.Groups[1].Value.Trim();
+            if (!string.IsNullOrEmpty(id))
+            {
+                primaryId ??= id;
+                modIds.Add(id);
+            }
+        }
+
+        var verMatch = Regex.Match(headerPart, @"(?m)^\s*version\s*=\s*[""']([^""']+)[""']");
+        if (verMatch.Success && modVersion == null)
+        {
+            var v = verMatch.Groups[1].Value.Trim();
+            if (!v.StartsWith("${", StringComparison.Ordinal))
+                modVersion = v;
+        }
+    }
+
+    private static Version ParseModVersion(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return new Version(0, 0);
+        var cleaned = Regex.Match(raw, @"\d+(?:\.\d+){0,3}").Value;
+        return Version.TryParse(cleaned, out var v) ? v : new Version(0, 0);
+    }
+
+    private static string? ReadLatestCrashText(string instanceRoot, string gameRoot)
+    {
+        var candidates = new List<FileInfo>();
+        foreach (var dir in new[] { instanceRoot, gameRoot }.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var crashDir = Path.Combine(dir, "crash-reports");
+            if (Directory.Exists(crashDir))
+            {
+                foreach (var f in Directory.GetFiles(crashDir, "crash-*.txt"))
+                    candidates.Add(new FileInfo(f));
+            }
+
+            foreach (var f in Directory.GetFiles(dir, "hs_err_pid*.log"))
+                candidates.Add(new FileInfo(f));
+
+            var latestLog = Path.Combine(dir, "logs", "latest.log");
+            if (File.Exists(latestLog))
+                candidates.Add(new FileInfo(latestLog));
+        }
+
+        var newest = candidates.OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+        if (newest == null) return null;
+
+        try
+        {
+            using var fs = new FileStream(newest.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (fs.Length > 65536) fs.Seek(-65536, SeekOrigin.End);
+            using var reader = new StreamReader(fs);
+            return reader.ReadToEnd();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static List<string> ExtractMissingDependenciesFromCrash(string crashText)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Fabric: requires any version of mod 'fabric-api' / requires version ... of mod 'cloth-config'
+        foreach (Match m in Regex.Matches(crashText, @"requires\s+.*?\bof\s+mod\s+'([^']+)'", RegexOptions.IgnoreCase))
+            ids.Add(m.Groups[1].Value.Trim());
+
+        // Fabric/Quilt: Install 'modid' or Mod '...' requires 'modid'
+        foreach (Match m in Regex.Matches(crashText, @"Install\s+'([a-z0-9_\-]+)'", RegexOptions.IgnoreCase))
+            ids.Add(m.Groups[1].Value.Trim());
+
+        // Forge/NeoForge: Mod ID: 'geckolib' / Missing or unsupported mandatory dependencies
+        foreach (Match m in Regex.Matches(crashText, @"Mod\s+ID:\s*'([^']+)'", RegexOptions.IgnoreCase))
+            ids.Add(m.Groups[1].Value.Trim());
+
+        // Forge language provider: needs language provider kotlinforforge
+        foreach (Match m in Regex.Matches(crashText, @"needs\s+language\s+provider\s+([a-z0-9_\-]+)", RegexOptions.IgnoreCase))
+            ids.Add(m.Groups[1].Value.Trim());
+
+        // Forge: Mod <x> requires <y> <ver> (исключаем общие слова вроде any/version/mod)
+        foreach (Match m in Regex.Matches(crashText, @"Mod\s+[a-z0-9_\-]+\s+requires\s+(?!(?:any|version|mod|a|the|at)\b)([a-z0-9_\-]+)\s+(?:\d|version|or|above)", RegexOptions.IgnoreCase))
+            ids.Add(m.Groups[1].Value.Trim());
+
+        return ids.ToList();
+    }
+
+    private static List<string> FindCrashingModJarsFromCrash(string crashText, List<ModJarMetadata> metas)
+    {
+        var culprits = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // 1. Прямые имена .jar файлов в строках Mod File / Mixin / Failure message
+        foreach (Match m in Regex.Matches(crashText, @"Mod File:\s*(?:.+[\\/])?([^\r\n\\/:]+\.jar)", RegexOptions.IgnoreCase))
+        {
+            var fileName = m.Groups[1].Value.Trim();
+            var match = metas.FirstOrDefault(x => Path.GetFileName(x.FilePath).Equals(fileName, StringComparison.OrdinalIgnoreCase));
+            if (match != null && (match.PrimaryModId == null || !CoreModIds.Contains(match.PrimaryModId)))
+                culprits.Add(match.FilePath);
+        }
+
+        // 2. Mixin: "from mod <modid>"
+        foreach (Match m in Regex.Matches(crashText, @"from\s+mod\s+([a-z0-9_\-]+)", RegexOptions.IgnoreCase))
+        {
+            var id = m.Groups[1].Value.Trim();
+            if (CoreModIds.Contains(id)) continue;
+            foreach (var meta in metas.Where(x => x.ModIds.Contains(id)))
+                culprits.Add(meta.FilePath);
+        }
+
+        // 3. Forge Failure message: "ModName (modid) has failed to load" или "encountered an error during..."
+        foreach (Match m in Regex.Matches(crashText, @"\(([a-z0-9_\-]+)\)\s+(?:has failed to load|encountered an error)", RegexOptions.IgnoreCase))
+        {
+            var id = m.Groups[1].Value.Trim();
+            if (CoreModIds.Contains(id)) continue;
+            foreach (var meta in metas.Where(x => x.ModIds.Contains(id)))
+                culprits.Add(meta.FilePath);
+        }
+
+        // 4. Suspected Mods: ... (modid)
+        var suspectedMatch = Regex.Match(crashText, @"Suspected Mods:\s*(.+)");
+        if (suspectedMatch.Success)
+        {
+            foreach (Match m in Regex.Matches(suspectedMatch.Groups[1].Value, @"\(([a-z0-9_\-]+)\)"))
+            {
+                var id = m.Groups[1].Value.Trim();
+                if (CoreModIds.Contains(id)) continue;
+                foreach (var meta in metas.Where(x => x.ModIds.Contains(id)))
+                    culprits.Add(meta.FilePath);
+            }
+        }
+
+        return culprits.ToList();
+    }
+
+    private static async Task<string?> TryInstallModrinthDependencyAsync(string modId, string mcVersion, string loader, string modsFolder)
+    {
+        try
+        {
+            var modrinth = new ModrinthService();
+            var slug = KnownModrinthSlugs.TryGetValue(modId, out var mapped) ? mapped : modId.Replace('_', '-');
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.1");
+
+            // Сначала пробуем прямой проект по slug
+            var directUrl = $"https://api.modrinth.com/v2/project/{Uri.EscapeDataString(slug)}";
+            var resp = await http.GetAsync(directUrl);
+            ModrinthProject? project = null;
+
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                var root = doc.RootElement;
+                project = new ModrinthProject(
+                    root.GetProperty("id").GetString() ?? slug,
+                    root.GetProperty("slug").GetString() ?? slug,
+                    root.GetProperty("title").GetString() ?? slug,
+                    "",
+                    0,
+                    "mod");
+            }
+            else
+            {
+                var hits = await modrinth.SearchAsync(modId, "mod", loader, mcVersion);
+                project = hits.FirstOrDefault(h =>
+                    h.Slug.Equals(slug, StringComparison.OrdinalIgnoreCase) ||
+                    h.Slug.Equals(modId, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (project == null) return null;
+
+            var instanceDir = Directory.GetParent(modsFolder)?.FullName ?? modsFolder;
+            var res = await modrinth.InstallAsync(project, "mod", loader, mcVersion, instanceDir);
+            return res.FileName;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void ArchiveResolvedCrashLogs(string dir)
+    {
+        try
+        {
+            var crashDir = Path.Combine(dir, "crash-reports");
+            var resolvedDir = Path.Combine(crashDir, "_resolved");
+            if (Directory.Exists(crashDir))
+            {
+                foreach (var file in Directory.GetFiles(crashDir, "crash-*.txt"))
+                {
+                    Directory.CreateDirectory(resolvedDir);
+                    var dest = Path.Combine(resolvedDir, Path.GetFileName(file));
+                    File.Move(file, dest, overwrite: true);
+                }
+            }
+
+            foreach (var errLog in Directory.GetFiles(dir, "hs_err_pid*.log"))
+            {
+                Directory.CreateDirectory(resolvedDir);
+                var dest = Path.Combine(resolvedDir, Path.GetFileName(errLog));
+                File.Move(errLog, dest, overwrite: true);
+            }
+
+            var latestLog = Path.Combine(dir, "logs", "latest.log");
+            if (File.Exists(latestLog))
+            {
+                var repairedLog = Path.Combine(dir, "logs", "latest.repaired.log");
+                File.Move(latestLog, repairedLog, overwrite: true);
+            }
+        }
+        catch { }
     }
 
     private static void ConfigureLanguage(string instanceRoot, string? language)
@@ -461,15 +1114,13 @@ public sealed class MinecraftService
     }
 
     /// <summary>
-    /// Автоматически удаляет несовместимые или сломанные моды перед запуском.
-    /// Список включает моды с известными проблемами совместимости.
+    /// Автоматически отключает несовместимые или сломанные моды перед запуском (перемещает в _disabled_mods).
     /// </summary>
     private static void AutoRemoveIncompatibleMods(string instanceRoot, Action<string>? log = null)
     {
         var modsFolder = Path.Combine(instanceRoot, "mods");
         if (!Directory.Exists(modsFolder)) return;
 
-        // Список паттернов (glob-like) модов, которые несовместимы и должны быть отключены
         var incompatiblePatterns = new[]
         {
             // VanillaFix — несовместим с Mixin 0.8.5+, вызывает IllegalAccessError: MixinProcessor
@@ -480,25 +1131,17 @@ public sealed class MinecraftService
             "topextras-*.jar",
         };
 
-        // Перемещаем в _disabled_mods (не удаляем — файлы можно вернуть вручную)
         var disabledFolder = Path.Combine(instanceRoot, "_disabled_mods");
 
         foreach (var pattern in incompatiblePatterns)
         {
             foreach (var file in Directory.GetFiles(modsFolder, pattern))
             {
-                try
+                var name = Path.GetFileName(file);
+                if (DisableModFile(file, disabledFolder))
                 {
-                    var name = Path.GetFileName(file);
-                    Directory.CreateDirectory(disabledFolder);
-                    var dest = Path.Combine(disabledFolder, name);
-                    if (!File.Exists(dest))
-                        File.Move(file, dest);
-                    else
-                        File.Delete(file);
                     log?.Invoke($"[Авто-исправление] Отключён несовместимый мод: {name}");
                 }
-                catch { }
             }
         }
     }

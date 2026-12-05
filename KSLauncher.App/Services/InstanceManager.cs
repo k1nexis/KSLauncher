@@ -93,41 +93,12 @@ public sealed class InstanceManager
 
             var isInstalled = Directory.Exists(Path.Combine(dir, "versions")) || Directory.Exists(modsDir) || File.Exists(Path.Combine(dir, "options.txt"));
 
-            bool hasModError = false;
-            var crashReportsDir = Path.Combine(dir, "crash-reports");
-            if (Directory.Exists(crashReportsDir))
-            {
-                var crashFiles = Directory.GetFiles(crashReportsDir, "crash-*.txt");
-                if (crashFiles.Length > 0)
-                {
-                    hasModError = true;
-                }
-            }
+            bool hasModError = DetectInstanceError(dir);
             if (!hasModError)
             {
-                var latestLog = Path.Combine(dir, "logs", "latest.log");
-                if (File.Exists(latestLog))
-                {
-                    try
-                    {
-                        using var fs = new FileStream(latestLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                        var len = fs.Length;
-                        var offset = Math.Max(0, len - 32768);
-                        fs.Seek(offset, SeekOrigin.Begin);
-                        using var reader = new StreamReader(fs);
-                        var tail = reader.ReadToEnd();
-                        if (tail.Contains("net.fabricmc.loader") ||
-                            tail.Contains("ModResolutionException") ||
-                            tail.Contains("Incompatible mods") ||
-                            tail.Contains("Missing or unsupported mandatory dependencies") ||
-                            tail.Contains("DuplicateModsException") ||
-                            tail.Contains("A critical error occurred"))
-                        {
-                            hasModError = true;
-                        }
-                    }
-                    catch { }
-                }
+                var gameRoot = MinecraftService.ResolveGameRoot(dir);
+                if (!string.Equals(gameRoot, dir, StringComparison.OrdinalIgnoreCase) && Directory.Exists(gameRoot))
+                    hasModError = DetectInstanceError(gameRoot);
             }
 
             list.Add(new GameInstanceInfo(
@@ -144,6 +115,56 @@ public sealed class InstanceManager
         }
 
         return list.OrderByDescending(x => x.LastPlayed).ToArray();
+    }
+
+    private static bool DetectInstanceError(string dir)
+    {
+        try
+        {
+            var crashReportsDir = Path.Combine(dir, "crash-reports");
+            if (Directory.Exists(crashReportsDir) && Directory.GetFiles(crashReportsDir, "crash-*.txt").Length > 0)
+                return true;
+
+            if (Directory.GetFiles(dir, "hs_err_pid*.log").Length > 0)
+                return true;
+
+            var latestLog = Path.Combine(dir, "logs", "latest.log");
+            if (!File.Exists(latestLog))
+                return false;
+
+            using var fs = new FileStream(latestLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var len = fs.Length;
+            var offset = Math.Max(0, len - 49152);
+            fs.Seek(offset, SeekOrigin.Begin);
+            using var reader = new StreamReader(fs);
+            var tail = reader.ReadToEnd();
+
+            string[] errorSignatures =
+            [
+                "net.fabricmc.loader.impl.FormattedException",
+                "ModResolutionException",
+                "Incompatible mods",
+                "Missing or unsupported mandatory dependencies",
+                "DuplicateModsException",
+                "A critical error occurred",
+                "ModLoadingException",
+                "MixinTransformationException",
+                "MixinApplyError",
+                "Failed to create mod instance",
+                "Caught exception from",
+                "Exception in thread \"main\"",
+                "java.lang.IllegalAccessError",
+                "java.lang.NoClassDefFoundError",
+                "java.lang.UnsupportedClassVersionError",
+                "Suspected Mods:"
+            ];
+
+            return errorSignatures.Any(sig => tail.Contains(sig, StringComparison.OrdinalIgnoreCase));
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public GameInstanceInfo CreateInstance(string name, string version, string loader)

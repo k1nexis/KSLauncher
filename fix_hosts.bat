@@ -1,13 +1,11 @@
 @echo off
-:: Скрипт для исправления файла hosts
-:: Удаляет блокировку files.minecraftforge.net (нужен для Forge)
-:: Запусти от имени администратора!
-
-powershell -Command "
-$hostsPath = 'C:\Windows\System32\drivers\etc\hosts'
-$lines = Get-Content $hostsPath
-$filtered = $lines | Where-Object { $_ -notmatch 'files\.minecraftforge\.net' }
-$filtered | Set-Content $hostsPath -Encoding UTF8
-Write-Host 'Done! files.minecraftforge.net unblocked.' -ForegroundColor Green
-"
+chcp 65001 >nul
+:: Auto-elevate to Administrator if needed
+net session >nul 2>&1
+if %errorlevel% neq 0 (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+    exit /b
+)
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Join-Path $env:WINDIR 'System32\drivers\etc\hosts'; if (Test-Path $p) { $lines = Get-Content -Path $p; $filtered = $lines | Where-Object { $_ -notmatch '(files\.minecraftforge\.net|adfocus\.us|adfoc\.us|adf\.ly)' }; Set-Content -Path $p -Value $filtered -Encoding UTF8 }"
+echo Done! Hosts file cleaned (Forge CDN unblocked).
 pause
