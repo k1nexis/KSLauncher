@@ -75,7 +75,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.3.3";
+    private const string CurrentVersion = "0.3.4";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -200,7 +200,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.3");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.4");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -1135,8 +1135,9 @@ public partial class MainWindow : Window
 
             UpdateStatusText.Text = $"Доступна версия v{latestVersion}! Начинаю загрузку...";
 
-            // --- Получаем URL скачивания из assets релиза (приоритет точному KSLauncher.exe, не установщику) ---
+            // --- Получаем URL скачивания и SHA-256 digest из assets релиза (приоритет точному KSLauncher.exe) ---
             string? downloadUrl = null;
+            string? expectedSha256 = null;
             if (releaseDoc.RootElement.TryGetProperty("assets", out var assets))
             {
                 foreach (var asset in assets.EnumerateArray())
@@ -1145,6 +1146,8 @@ public partial class MainWindow : Window
                     if (string.Equals(name, "KSLauncher.exe", StringComparison.OrdinalIgnoreCase))
                     {
                         downloadUrl = asset.GetProperty("browser_download_url").GetString();
+                        if (asset.TryGetProperty("digest", out var dEl) && dEl.GetString() is { } dig && dig.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                            expectedSha256 = dig[7..];
                         break;
                     }
                     if (downloadUrl == null &&
@@ -1154,6 +1157,8 @@ public partial class MainWindow : Window
                         !name.Contains("Setup", StringComparison.OrdinalIgnoreCase))
                     {
                         downloadUrl = asset.GetProperty("browser_download_url").GetString();
+                        if (asset.TryGetProperty("digest", out var dEl) && dEl.GetString() is { } dig && dig.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                            expectedSha256 = dig[7..];
                     }
                 }
             }
@@ -1224,6 +1229,24 @@ public partial class MainWindow : Window
 
             if (new FileInfo(tempExe).Length < 500_000)
                 throw new InvalidOperationException("Загруженный файл повреждён или неполный.");
+
+            if (!string.IsNullOrWhiteSpace(expectedSha256))
+            {
+                UpdateStatusText.Text = "Проверка контрольной суммы SHA-256...";
+                if (!await ModSecurityService.VerifyHashAsync(tempExe, expectedSha256, System.Security.Cryptography.HashAlgorithmName.SHA256))
+                {
+                    try { File.Delete(tempExe); } catch { }
+                    throw new InvalidDataException("Контрольная сумма SHA-256 обновления не совпала! Установка отменена.");
+                }
+            }
+
+            UpdateStatusText.Text = "Проверка обновления встроенной защитой...";
+            var exeScan = await ModSecurityService.ScanWithDefenderAsync(tempExe);
+            if (!exeScan.IsSafe)
+            {
+                try { File.Delete(tempExe); } catch { }
+                throw new InvalidDataException($"Обновление заблокировано проверкой безопасности: {exeScan.ThreatReason}");
+            }
 
             UpdateProgressBar.IsIndeterminate = false;
             UpdateProgressBar.Value = 100;
@@ -1560,7 +1583,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.3");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.4");
 
             foreach (var jar in jars)
             {
@@ -1615,10 +1638,30 @@ del ""%~f0"" >nul 2>&1
                     var newFileName = primaryFile.GetProperty("filename").GetString()!;
                     var newPath = System.IO.Path.Combine(modsFolder, newFileName);
 
+                    if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var modUri) || modUri.Scheme != Uri.UriSchemeHttps || modUri.Host != "cdn.modrinth.com")
+                        throw new InvalidOperationException("Отклонён небезопасный URL обновления мода.");
+
                     StatusText.Text = $"Обновление: {fileName} → {newFileName}...";
-                    var modBytes = await http.GetByteArrayAsync(downloadUrl);
+                    var modBytes = await http.GetByteArrayAsync(modUri);
                     var tempPath = newPath + ".download";
                     await System.IO.File.WriteAllBytesAsync(tempPath, modBytes);
+
+                    if (primaryFile.TryGetProperty("hashes", out var hashes) && hashes.TryGetProperty("sha512", out var shaEl) && shaEl.GetString() is { } expectedSha512)
+                    {
+                        if (!await ModSecurityService.VerifyHashAsync(tempPath, expectedSha512, System.Security.Cryptography.HashAlgorithmName.SHA512))
+                        {
+                            try { System.IO.File.Delete(tempPath); } catch { }
+                            throw new InvalidDataException($"Хэш SHA-512 мода {newFileName} не совпал.");
+                        }
+                    }
+
+                    var modScan = await ModSecurityService.ScanFileAsync(tempPath, isJar: newFileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase), runDefender: true);
+                    if (!modScan.IsSafe)
+                    {
+                        try { System.IO.File.Delete(tempPath); } catch { }
+                        throw new InvalidDataException($"Обновление мода {newFileName} заблокировано: {modScan.ThreatReason}");
+                    }
+
                     System.IO.File.Move(tempPath, newPath, overwrite: true);
 
                     // Удаляем старый JAR если имя изменилось

@@ -215,6 +215,29 @@ public sealed class MinecraftService
 
         AutoRemoveIncompatibleMods(root, msg => Logs.Append(msg));
 
+        // Быстрая статическая проверка JAR-модов перед запуском (дропперы / токен-стилеры)
+        var launchModsDir = Path.Combine(root, "mods");
+        if (Directory.Exists(launchModsDir))
+        {
+            var quarantineDir = Path.Combine(root, "_quarantine");
+            foreach (var jar in Directory.GetFiles(launchModsDir, "*.jar"))
+            {
+                var scan = ModSecurityService.InspectJarStatic(jar);
+                if (!scan.IsSafe)
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(quarantineDir);
+                        var qDest = Path.Combine(quarantineDir, Path.GetFileName(jar) + ".quarantine");
+                        if (File.Exists(qDest)) File.Delete(jar);
+                        else File.Move(jar, qDest);
+                        Logs.Append($"[Защита] Мод {Path.GetFileName(jar)} изолирован в _quarantine: {scan.ThreatReason}", isError: true);
+                    }
+                    catch { }
+                }
+            }
+        }
+
         var parameters = MinecraftLauncherParameters.CreateDefault(path);
         var launcher = new MinecraftLauncher(parameters);
 
@@ -257,7 +280,7 @@ public sealed class MinecraftService
             MaximumRamMb = ramMb,
             MinimumRamMb = Math.Min(1024, ramMb),
             GameLauncherName = "KSLauncher",
-            GameLauncherVersion = "0.3.3",
+            GameLauncherVersion = "0.3.4",
             ExtraJvmArguments = jvmArguments,
             ServerIp = string.IsNullOrWhiteSpace(serverIp) ? null : serverIp.Trim(),
             ServerPort = serverPort > 0 ? serverPort : 25565
@@ -460,16 +483,25 @@ public sealed class MinecraftService
 
         var modsFolder = Path.Combine(instanceRoot, "mods");
         var disabledFolder = Path.Combine(instanceRoot, "_disabled_mods");
+        var quarantineFolder = Path.Combine(instanceRoot, "_quarantine");
         int brokenModsCount = 0;
         int disabledIncompatibleCount = 0;
         int disabledDuplicatesCount = 0;
         int disabledWrongLoaderCount = 0;
+        int quarantinedThreatsCount = 0;
         int downloadedDepsCount = 0;
 
-        // 2. Проверка целостности ZIP/JAR всех модов
+        // 2. Проверка безопасности JAR-модов (дропперы/стилеры + Windows Defender) и целостности ZIP/JAR
         if (Directory.Exists(modsFolder))
         {
-            onProgress?.Invoke("Проверка .jar файлов модов на целостность...");
+            onProgress?.Invoke("Проверка модов на угрозы и целостность...");
+            var threats = await ModSecurityService.ScanModsFolderAsync(modsFolder, quarantineFolder);
+            foreach (var t in threats)
+            {
+                quarantinedThreatsCount++;
+                actions.Add($"Изолирована угроза в _quarantine: {t}");
+            }
+
             foreach (var jar in Directory.GetFiles(modsFolder, "*.jar"))
             {
                 var info = new FileInfo(jar);
@@ -678,6 +710,8 @@ public sealed class MinecraftService
         var sb = new StringBuilder();
         sb.AppendLine("Сборка починена успешно!");
         sb.AppendLine($"• Очищено временных файлов: {deletedTempCount}");
+        if (quarantinedThreatsCount > 0)
+            sb.AppendLine($"• Изолировано подозрительных модов (_quarantine): {quarantinedThreatsCount}");
         sb.AppendLine($"• Повреждённых модов отключено: {brokenModsCount}");
         sb.AppendLine($"• Несовместимых/крашащих модов отключено: {disabledIncompatibleCount}");
         if (disabledWrongLoaderCount > 0)
@@ -1095,7 +1129,7 @@ public sealed class MinecraftService
             var slug = KnownModrinthSlugs.TryGetValue(modId, out var mapped) ? mapped : modId.Replace('_', '-');
 
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.3");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.4");
 
             // Сначала пробуем прямой проект по slug
             var directUrl = $"https://api.modrinth.com/v2/project/{Uri.EscapeDataString(slug)}";

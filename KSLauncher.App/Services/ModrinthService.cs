@@ -80,19 +80,19 @@ public sealed class ModrinthService
         using var doc = await JsonDocument.ParseAsync(indexStream, cancellationToken: ct);
         var root = doc.RootElement;
 
-        // 1. Extract overrides
+        // 1. Extract overrides (с защитой от path traversal)
         foreach (var entry in archive.Entries)
         {
             if (entry.FullName.StartsWith("overrides/", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(entry.Name))
             {
                 var relative = entry.FullName["overrides/".Length..];
-                var destPath = Path.Combine(instanceRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+                var destPath = ModSecurityService.ResolveSafeChildPath(instanceRoot, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
                 entry.ExtractToFile(destPath, overwrite: true);
             }
         }
 
-        // 2. Download files listed in manifest
+        // 2. Download files listed in manifest (HTTPS + проверка хэшей SHA-512/SHA-1 + антивирусный/статический скан JAR)
         if (root.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in files.EnumerateArray())
@@ -103,21 +103,73 @@ public sealed class ModrinthService
                 var downloads = item.GetProperty("downloads").EnumerateArray().Select(x => x.GetString()).Where(x => !string.IsNullOrEmpty(x)).ToArray();
                 if (downloads.Length == 0) continue;
 
-                var fileDest = Path.Combine(instanceRoot, path.Replace('/', Path.DirectorySeparatorChar));
+                var fileDest = ModSecurityService.ResolveSafeChildPath(instanceRoot, path);
                 Directory.CreateDirectory(Path.GetDirectoryName(fileDest)!);
 
                 if (!File.Exists(fileDest))
                 {
                     var url = downloads[0]!;
-                    using var res = await Client.GetAsync(url, ct);
-                    if (res.IsSuccessStatusCode)
+                    if (!Uri.TryCreate(url, UriKind.Absolute, out var downloadUri) || downloadUri.Scheme != Uri.UriSchemeHttps)
+                        throw new InvalidOperationException($"Отклонён небезопасный URL в модпаке: {url}");
+
+                    using var res = await Client.GetAsync(downloadUri, HttpCompletionOption.ResponseHeadersRead, ct);
+                    if (!res.IsSuccessStatusCode) continue;
+                    if (res.Content.Headers.ContentLength is > MaxDownloadBytes)
+                        throw new InvalidOperationException("Файл в модпаке превышает лимит 512 МБ.");
+
+                    var tempFile = fileDest + ".download";
+                    try
                     {
-                        await using var src = await res.Content.ReadAsStreamAsync(ct);
-                        await using var dst = File.Create(fileDest);
-                        await src.CopyToAsync(dst, ct);
+                        await using (var src = await res.Content.ReadAsStreamAsync(ct))
+                        await using (var dst = new FileStream(tempFile, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                        {
+                            var buffer = new byte[81920];
+                            long total = 0;
+                            int read;
+                            while ((read = await src.ReadAsync(buffer, ct)) > 0)
+                            {
+                                total += read;
+                                if (total > MaxDownloadBytes)
+                                    throw new InvalidOperationException("Файл в модпаке превышает лимит 512 МБ.");
+                                await dst.WriteAsync(buffer.AsMemory(0, read), ct);
+                            }
+                        }
+
+                        if (item.TryGetProperty("hashes", out var hashes))
+                        {
+                            if (hashes.TryGetProperty("sha512", out var sha512El) && sha512El.GetString() is { } s512)
+                            {
+                                if (!await ModSecurityService.VerifyHashAsync(tempFile, s512, HashAlgorithmName.SHA512, ct))
+                                    throw new InvalidDataException($"Хэш SHA-512 файла {Path.GetFileName(fileDest)} из модпака не совпал.");
+                            }
+                            else if (hashes.TryGetProperty("sha1", out var sha1El) && sha1El.GetString() is { } s1)
+                            {
+                                if (!await ModSecurityService.VerifyHashAsync(tempFile, s1, HashAlgorithmName.SHA1, ct))
+                                    throw new InvalidDataException($"Хэш SHA-1 файла {Path.GetFileName(fileDest)} из модпака не совпал.");
+                            }
+                        }
+
+                        if (fileDest.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var scan = await ModSecurityService.ScanFileAsync(tempFile, isJar: true, runDefender: false, ct);
+                            if (!scan.IsSafe)
+                                throw new InvalidDataException($"Файл {Path.GetFileName(fileDest)} заблокирован: {scan.ThreatReason}");
+                        }
+
+                        File.Move(tempFile, fileDest, overwrite: true);
+                    }
+                    finally
+                    {
+                        if (File.Exists(tempFile)) File.Delete(tempFile);
                     }
                 }
             }
+        }
+
+        var modsDir = Path.Combine(instanceRoot, "mods");
+        if (Directory.Exists(modsDir))
+        {
+            await ModSecurityService.ScanModsFolderAsync(modsDir, Path.Combine(instanceRoot, "_quarantine"), ct);
         }
     }
 
@@ -186,6 +238,10 @@ public sealed class ModrinthService
                 if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(actual), Convert.FromHexString(sha512.GetString() ?? "")))
                     throw new InvalidDataException("Хэш скачанного файла не совпал с Modrinth.");
             }
+            var scan = await ModSecurityService.ScanFileAsync(temp, isJar: name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase), runDefender: true, ct);
+            if (!scan.IsSafe)
+                throw new InvalidDataException($"Мод {name} заблокирован проверкой безопасности: {scan.ThreatReason}");
+
             var destination = Path.Combine(target, name);
             File.Move(temp, destination, overwrite: true);
             return name;

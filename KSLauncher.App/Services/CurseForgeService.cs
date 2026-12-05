@@ -215,19 +215,48 @@ public sealed class CurseForgeService
         var destination = Path.Combine(targetDir, fileName);
         var temp = destination + ".download";
 
-        using var downloadRes = await Client.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
-        downloadRes.EnsureSuccessStatusCode();
+        if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var downloadUri) || downloadUri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Отклонён небезопасный URL загрузки CurseForge.");
 
-        await using (var src = await downloadRes.Content.ReadAsStreamAsync(ct))
-        await using (var dst = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        try
         {
-            await src.CopyToAsync(dst, ct);
+            using var downloadRes = await Client.GetAsync(downloadUri, HttpCompletionOption.ResponseHeadersRead, ct);
+            downloadRes.EnsureSuccessStatusCode();
+
+            await using (var src = await downloadRes.Content.ReadAsStreamAsync(ct))
+            await using (var dst = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                await src.CopyToAsync(dst, ct);
+            }
+
+            if (fileItem.TryGetProperty("hashes", out var hashes) && hashes.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var h in hashes.EnumerateArray())
+                {
+                    var algo = h.TryGetProperty("algo", out var aEl) ? aEl.GetInt32() : 0;
+                    var val = h.TryGetProperty("value", out var vEl) ? vEl.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(val)) continue;
+
+                    if (algo == 1 && !await ModSecurityService.VerifyHashAsync(temp, val, System.Security.Cryptography.HashAlgorithmName.SHA1, ct))
+                        throw new InvalidDataException($"Хэш SHA-1 файла {fileName} не совпал с CurseForge.");
+                    if (algo == 2 && !await ModSecurityService.VerifyHashAsync(temp, val, System.Security.Cryptography.HashAlgorithmName.MD5, ct))
+                        throw new InvalidDataException($"Хэш MD5 файла {fileName} не совпал с CurseForge.");
+                }
+            }
+
+            var scan = await ModSecurityService.ScanFileAsync(temp, isJar: fileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase), runDefender: true, ct);
+            if (!scan.IsSafe)
+                throw new InvalidDataException($"Файл {fileName} заблокирован проверкой безопасности: {scan.ThreatReason}");
+
+            if (File.Exists(destination)) File.Delete(destination);
+            File.Move(temp, destination);
+
+            return fileName;
         }
-
-        if (File.Exists(destination)) File.Delete(destination);
-        File.Move(temp, destination);
-
-        return fileName;
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
     }
 
     private async Task<CurseForgeProject?> GetProjectByIdAsync(int modId, CancellationToken ct)
