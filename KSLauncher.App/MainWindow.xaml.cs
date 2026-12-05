@@ -72,7 +72,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.3.1";
+    private const string CurrentVersion = "0.3.2";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -193,7 +193,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.1");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.2");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -631,6 +631,16 @@ public partial class MainWindow : Window
         {
             isModCrash = true;
             explanation = "Не хватает обязательной библиотеки или мода-зависимости (например Fabric API, Kotlin for Forge и т.п.). «Починить сборку» постарается докачать её автоматически.";
+        }
+        else if (logContent.Contains("LoaderExceptionModCrash", StringComparison.OrdinalIgnoreCase) ||
+                 logContent.Contains("Caught exception from", StringComparison.OrdinalIgnoreCase) ||
+                 logContent.Contains("NoSuchMethodError", StringComparison.OrdinalIgnoreCase))
+        {
+            isModCrash = true;
+            var caughtMatch = Regex.Match(logContent, @"Caught exception from ([^\r\n(]+?)\s*\(([a-z0-9_\-]+)\)", RegexOptions.IgnoreCase);
+            explanation = caughtMatch.Success
+                ? $"Мод «{caughtMatch.Groups[1].Value.Trim()}» ({caughtMatch.Groups[2].Value}) вызвал ошибку совместимости (NoSuchMethodError / конфликт версий с другими модами). «Починить сборку» автоматически отключит его в _disabled_mods."
+                : $"Один из модов вызвал ошибку совместимости при инициализации ({loader}). «Починить сборку» определит проблемный мод и отключит его.";
         }
         else if (logContent.Contains("net.fabricmc.loader.impl.FormattedException") ||
                  logContent.Contains("ModResolutionException") ||
@@ -1547,7 +1557,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.1");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.2");
 
             foreach (var jar in jars)
             {

@@ -257,7 +257,7 @@ public sealed class MinecraftService
             MaximumRamMb = ramMb,
             MinimumRamMb = Math.Min(1024, ramMb),
             GameLauncherName = "KSLauncher",
-            GameLauncherVersion = "0.3.1",
+            GameLauncherVersion = "0.3.2",
             ExtraJvmArguments = jvmArguments,
             ServerIp = string.IsNullOrWhiteSpace(serverIp) ? null : serverIp.Trim(),
             ServerPort = serverPort > 0 ? serverPort : 25565
@@ -821,6 +821,13 @@ public sealed class MinecraftService
                     ParseModsToml(forgeTomlEntry, modIds, ref primaryId, ref modVersion);
                 }
 
+                var mcmodEntry = zip.GetEntry("mcmod.info");
+                if (mcmodEntry != null)
+                {
+                    isForge = true;
+                    ParseMcmodInfo(mcmodEntry, modIds, ref primaryId, ref modVersion);
+                }
+
                 result.Add(new ModJarMetadata(jar, primaryId, modVersion, modIds, isFabric, isQuilt, isForge, isNeoForge));
             }
             catch { }
@@ -858,6 +865,74 @@ public sealed class MinecraftService
         }
     }
 
+    private static void ParseMcmodInfo(ZipArchiveEntry entry, HashSet<string> modIds, ref string? primaryId, ref string? modVersion)
+    {
+        using var stream = entry.Open();
+        using var reader = new StreamReader(stream);
+        var text = reader.ReadToEnd();
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        bool parsedAny = false;
+        try
+        {
+            using var doc = JsonDocument.Parse(text, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            });
+
+            IEnumerable<JsonElement> items = [];
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                items = doc.RootElement.EnumerateArray();
+            else if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                     doc.RootElement.TryGetProperty("modList", out var modList) &&
+                     modList.ValueKind == JsonValueKind.Array)
+                items = modList.EnumerateArray();
+
+            foreach (var item in items)
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                if (item.TryGetProperty("modid", out var idEl) && idEl.ValueKind == JsonValueKind.String)
+                {
+                    var id = idEl.GetString()?.Trim();
+                    if (!string.IsNullOrEmpty(id))
+                    {
+                        primaryId ??= id;
+                        modIds.Add(id);
+                        parsedAny = true;
+                    }
+                }
+                if (modVersion == null && item.TryGetProperty("version", out var verEl) && verEl.ValueKind == JsonValueKind.String)
+                {
+                    var v = verEl.GetString()?.Trim();
+                    if (!string.IsNullOrEmpty(v) && !v.StartsWith("${", StringComparison.Ordinal))
+                        modVersion = v;
+                }
+            }
+        }
+        catch { }
+
+        // Многие старые моды 1.12.2 имеют невалидный JSON (неэкранированные переносы строк в description)
+        if (!parsedAny)
+        {
+            foreach (Match m in Regex.Matches(text, @"""modid""\s*:\s*""([^""]+)""", RegexOptions.IgnoreCase))
+            {
+                var id = m.Groups[1].Value.Trim();
+                if (!string.IsNullOrEmpty(id))
+                {
+                    primaryId ??= id;
+                    modIds.Add(id);
+                }
+            }
+            if (modVersion == null)
+            {
+                var vm = Regex.Match(text, @"""version""\s*:\s*""([^""]+)""", RegexOptions.IgnoreCase);
+                if (vm.Success && !vm.Groups[1].Value.Trim().StartsWith("${", StringComparison.Ordinal))
+                    modVersion = vm.Groups[1].Value.Trim();
+            }
+        }
+    }
+
     private static Version ParseModVersion(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return new Version(0, 0);
@@ -867,33 +942,47 @@ public sealed class MinecraftService
 
     private static string? ReadLatestCrashText(string instanceRoot, string gameRoot)
     {
-        var candidates = new List<FileInfo>();
+        var crashReports = new List<FileInfo>();
+        var logFiles = new List<FileInfo>();
+
         foreach (var dir in new[] { instanceRoot, gameRoot }.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var crashDir = Path.Combine(dir, "crash-reports");
             if (Directory.Exists(crashDir))
             {
                 foreach (var f in Directory.GetFiles(crashDir, "crash-*.txt"))
-                    candidates.Add(new FileInfo(f));
+                    crashReports.Add(new FileInfo(f));
             }
 
             foreach (var f in Directory.GetFiles(dir, "hs_err_pid*.log"))
-                candidates.Add(new FileInfo(f));
+                crashReports.Add(new FileInfo(f));
 
             var latestLog = Path.Combine(dir, "logs", "latest.log");
             if (File.Exists(latestLog))
-                candidates.Add(new FileInfo(latestLog));
+                logFiles.Add(new FileInfo(latestLog));
         }
 
-        var newest = candidates.OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
-        if (newest == null) return null;
+        // Приоритет отдаём именно crash-reports (latest.log перезаписывается на миллисекунды позже, чем пишется crash-report)
+        var target = crashReports.OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault()
+            ?? logFiles.OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+        if (target == null) return null;
 
         try
         {
-            using var fs = new FileStream(newest.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            if (fs.Length > 65536) fs.Seek(-65536, SeekOrigin.End);
-            using var reader = new StreamReader(fs);
-            return reader.ReadToEnd();
+            using var fs = new FileStream(target.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (fs.Length <= 262144)
+            {
+                using var reader = new StreamReader(fs);
+                return reader.ReadToEnd();
+            }
+
+            // Для очень больших файлов берём начало (заголовок + таблица модов) и хвост
+            var headBuf = new byte[131072];
+            int headRead = fs.Read(headBuf, 0, headBuf.Length);
+            fs.Seek(-131072, SeekOrigin.End);
+            var tailBuf = new byte[131072];
+            int tailRead = fs.Read(tailBuf, 0, tailBuf.Length);
+            return Encoding.UTF8.GetString(headBuf, 0, headRead) + "\n" + Encoding.UTF8.GetString(tailBuf, 0, tailRead);
         }
         catch
         {
@@ -950,7 +1039,7 @@ public sealed class MinecraftService
                 culprits.Add(meta.FilePath);
         }
 
-        // 3. Forge Failure message: "ModName (modid) has failed to load" или "encountered an error during..."
+        // 3. Forge Failure message: "ModName (modid) has failed to load" или "Caught exception from ModName (modid)"
         foreach (Match m in Regex.Matches(crashText, @"\(([a-z0-9_\-]+)\)\s+(?:has failed to load|encountered an error)", RegexOptions.IgnoreCase))
         {
             var id = m.Groups[1].Value.Trim();
@@ -959,7 +1048,30 @@ public sealed class MinecraftService
                 culprits.Add(meta.FilePath);
         }
 
-        // 4. Suspected Mods: ... (modid)
+        foreach (Match m in Regex.Matches(crashText, @"Caught exception from .+?\(([a-z0-9_\-]+)\)", RegexOptions.IgnoreCase))
+        {
+            var id = m.Groups[1].Value.Trim();
+            if (CoreModIds.Contains(id)) continue;
+            foreach (var meta in metas.Where(x => x.ModIds.Contains(id)))
+                culprits.Add(meta.FilePath);
+        }
+
+        // 4. Таблица состояний модов Forge 1.12.2: | LCHE | modid | version | ModFile.jar | (любой статус с E = Errored)
+        foreach (Match m in Regex.Matches(crashText, @"^\s*\|\s*[ULCHIJAD]*E[ULCHIJAD]*\s*\|\s*([^\s|]+)\s*\|[^|]*\|\s*([^\r\n|]+?\.jar)\s*\|", RegexOptions.IgnoreCase | RegexOptions.Multiline))
+        {
+            var id = m.Groups[1].Value.Trim();
+            var jarName = m.Groups[2].Value.Trim();
+            if (!CoreModIds.Contains(id))
+            {
+                foreach (var meta in metas.Where(x => x.ModIds.Contains(id)))
+                    culprits.Add(meta.FilePath);
+            }
+            var byFile = metas.FirstOrDefault(x => Path.GetFileName(x.FilePath).Equals(jarName, StringComparison.OrdinalIgnoreCase));
+            if (byFile != null && (byFile.PrimaryModId == null || !CoreModIds.Contains(byFile.PrimaryModId)))
+                culprits.Add(byFile.FilePath);
+        }
+
+        // 5. Suspected Mods: ... (modid)
         var suspectedMatch = Regex.Match(crashText, @"Suspected Mods:\s*(.+)");
         if (suspectedMatch.Success)
         {
@@ -983,7 +1095,7 @@ public sealed class MinecraftService
             var slug = KnownModrinthSlugs.TryGetValue(modId, out var mapped) ? mapped : modId.Replace('_', '-');
 
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.1");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.2");
 
             // Сначала пробуем прямой проект по slug
             var directUrl = $"https://api.modrinth.com/v2/project/{Uri.EscapeDataString(slug)}";
