@@ -12,9 +12,9 @@
     <Product>KS Launcher</Product>
     <Description>Официальный клиент KS Launcher Minecraft Desktop</Description>
     <Copyright>Copyright © 2026 KS Launcher Team</Copyright>
-    <AssemblyVersion>0.3.2.0</AssemblyVersion>
-    <FileVersion>0.3.2.0</FileVersion>
-    <InformationalVersion>0.3.2</InformationalVersion>
+    <AssemblyVersion>0.3.3.0</AssemblyVersion>
+    <FileVersion>0.3.3.0</FileVersion>
+    <InformationalVersion>0.3.3</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>

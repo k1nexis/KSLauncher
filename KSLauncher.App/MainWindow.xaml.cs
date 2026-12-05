@@ -27,6 +27,8 @@ public sealed record UnifiedModItem(
     string Version = "1.20.4"
 );
 
+public sealed record HomeLaunchTarget(string Label, GameInstanceInfo? Instance);
+
 public partial class MainWindow : Window
 {
     private readonly MinecraftService _minecraft = new();
@@ -69,10 +71,11 @@ public partial class MainWindow : Window
     private bool _suppressAccountSync;
     private string _gameLanguage = "ru";
     private string? _activeCustomInstancePath;
+    private string? _lastInstancePath;
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.3.2";
+    private const string CurrentVersion = "0.3.3";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -172,6 +175,10 @@ public partial class MainWindow : Window
         await RestoreProfileAsync();
         await RestoreSettingsAsync();
         await LoadVersionsAsync();
+        if (!string.IsNullOrWhiteSpace(_lastInstancePath) && Directory.Exists(_lastInstancePath))
+        {
+            _activeCustomInstancePath = _lastInstancePath;
+        }
         LoadLibraryInstances();
         LoadJavaRuntimes();
         LoadSavedAccounts();
@@ -193,7 +200,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.2");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.3");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -447,9 +454,11 @@ public partial class MainWindow : Window
                 CloudUrlBox.Text = _elyWorkerUrl.TrimEnd('/');
             }
 
-            // Восстанавливаем "Напомнить позже"
+            // Восстанавливаем "Напомнить позже" и последний выбранный профиль/сборку
             if (settings?.UpdateSnoozeUntil.HasValue == true)
                 _updateSnoozeUntil = settings.UpdateSnoozeUntil.Value;
+            if (!string.IsNullOrWhiteSpace(settings?.LastInstancePath))
+                _lastInstancePath = settings.LastInstancePath;
         }
         catch (Exception ex) { BackgroundStatusText.Text = $"Не удалось открыть сохранённый фон: {ex.Message}"; }
         finally { _suppressSettingsWrites = false; }
@@ -474,7 +483,8 @@ public partial class MainWindow : Window
             _fxType,
             _fxDensity,
             _fxSpeed,
-            _updateSnoozeUntil
+            _updateSnoozeUntil,
+            _lastInstancePath
         ), new JsonSerializerOptions { WriteIndented = true }));
     }
 
@@ -692,6 +702,12 @@ public partial class MainWindow : Window
 
     private async void Play_Click(object sender, RoutedEventArgs e)
     {
+        var activeInst = (HomeInstanceBox?.SelectedItem as HomeLaunchTarget)?.Instance;
+        if (activeInst != null)
+        {
+            await LaunchGameCoreAsync(activeInst.Version, activeInst.Loader, activeInst.FolderPath, null, 25565);
+            return;
+        }
         if (VersionBox.SelectedItem is not MinecraftVersion selectedVersion) return;
         var version = selectedVersion.Id;
         var loader = (GameLoaderBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "vanilla";
@@ -907,6 +923,7 @@ public partial class MainWindow : Window
         {
             var instances = _minecraft.Instances.GetInstances();
             LibraryInstancesList.ItemsSource = instances;
+            RefreshHomeInstanceSelector(_activeCustomInstancePath ?? _lastInstancePath, instances);
         }
         catch { }
     }
@@ -979,7 +996,10 @@ public partial class MainWindow : Window
             InstallProgress.IsIndeterminate = false;
             InstallProgress.Value = 100;
             ProgressText.Text = "ГОТОВО";
+            _activeCustomInstancePath = instance.FolderPath;
+            _lastInstancePath = instance.FolderPath;
             LoadLibraryInstances();
+            _ = SaveSettingsAsync(_backgroundPath);
 
             var summary = $"Сборка «{instance.Name}» успешно создана!\nПапка: {instance.FolderPath}";
             if (installedMods > 0)
@@ -1005,40 +1025,8 @@ public partial class MainWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is not GameInstanceInfo instance) return;
 
-        // Устанавливаем путь ДО навигации, чтобы SelectionChanged не сбросил его
-        _activeCustomInstancePath = instance.FolderPath;
-        ProfileSummaryText.Text = $"{instance.Name} ({instance.Loader} · {instance.Version})";
-
-        _suppressProfileClear = true;
-        try
-        {
-            foreach (MinecraftVersion v in VersionBox.Items)
-            {
-                if (v.Id.Equals(instance.Version, StringComparison.OrdinalIgnoreCase))
-                {
-                    VersionBox.SelectedItem = v;
-                    break;
-                }
-            }
-
-            for (int i = 0; i < GameLoaderBox.Items.Count; i++)
-            {
-                if ((GameLoaderBox.Items[i] as ComboBoxItem)?.Tag?.ToString() == instance.Loader)
-                {
-                    GameLoaderBox.SelectedIndex = i;
-                    break;
-                }
-            }
-
-            NavigateTo(0);
-        }
-        finally
-        {
-            _suppressProfileClear = false;
-        }
-
-        // Гарантируем путь после всех событий UI
-        _activeCustomInstancePath = instance.FolderPath;
+        ApplyHomeInstanceSelection(instance, saveSelection: true);
+        NavigateTo(0);
         await LaunchGameCoreAsync(instance.Version, instance.Loader, instance.FolderPath, null, 25565);
     }
 
@@ -1147,18 +1135,25 @@ public partial class MainWindow : Window
 
             UpdateStatusText.Text = $"Доступна версия v{latestVersion}! Начинаю загрузку...";
 
-            // --- Получаем URL скачивания из assets релиза ---
+            // --- Получаем URL скачивания из assets релиза (приоритет точному KSLauncher.exe, не установщику) ---
             string? downloadUrl = null;
             if (releaseDoc.RootElement.TryGetProperty("assets", out var assets))
             {
                 foreach (var asset in assets.EnumerateArray())
                 {
                     var name = asset.TryGetProperty("name", out var n) ? n.GetString() : "";
-                    if (name?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true &&
-                        name.Contains("Launcher", StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(name, "KSLauncher.exe", StringComparison.OrdinalIgnoreCase))
                     {
                         downloadUrl = asset.GetProperty("browser_download_url").GetString();
                         break;
+                    }
+                    if (downloadUrl == null &&
+                        name?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true &&
+                        name.Contains("Launcher", StringComparison.OrdinalIgnoreCase) &&
+                        !name.Contains("Installer", StringComparison.OrdinalIgnoreCase) &&
+                        !name.Contains("Setup", StringComparison.OrdinalIgnoreCase))
+                    {
+                        downloadUrl = asset.GetProperty("browser_download_url").GetString();
                     }
                 }
             }
@@ -1490,22 +1485,30 @@ del ""%~f0"" >nul 2>&1
         if (_suppressTargetInstanceSync) return;
         if (ModTargetInstanceBox.SelectedItem is GameInstanceInfo inst)
         {
-            _activeCustomInstancePath = inst.FolderPath;
-            foreach (var item in ModVersionBox.Items)
+            ApplyHomeInstanceSelection(inst, saveSelection: true);
+            _suppressProfileClear = true;
+            try
             {
-                if (item is MinecraftVersion mv && mv.Id.Equals(inst.Version, StringComparison.OrdinalIgnoreCase))
+                foreach (var item in ModVersionBox.Items)
                 {
-                    ModVersionBox.SelectedItem = mv;
-                    break;
+                    if (item is MinecraftVersion mv && mv.Id.Equals(inst.Version, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ModVersionBox.SelectedItem = mv;
+                        break;
+                    }
+                }
+                foreach (var item in ModLoaderBox.Items)
+                {
+                    if (item is ComboBoxItem cbi && string.Equals(cbi.Tag?.ToString(), inst.Loader, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ModLoaderBox.SelectedItem = cbi;
+                        break;
+                    }
                 }
             }
-            foreach (var item in ModLoaderBox.Items)
+            finally
             {
-                if (item is ComboBoxItem cbi && string.Equals(cbi.Tag?.ToString(), inst.Loader, StringComparison.OrdinalIgnoreCase))
-                {
-                    ModLoaderBox.SelectedItem = cbi;
-                    break;
-                }
+                _suppressProfileClear = false;
             }
             UpdateModTargetInfoText();
             SearchMods_Click(sender, e);
@@ -1519,14 +1522,14 @@ del ""%~f0"" >nul 2>&1
     private void ClearModTargetInstance_Click(object sender, RoutedEventArgs e)
     {
         ModTargetInstanceBox.SelectedItem = null;
-        _activeCustomInstancePath = null;
+        ApplyHomeInstanceSelection(null, saveSelection: true);
         UpdateModTargetInfoText();
     }
 
     private void OpenInstanceMods_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not GameInstanceInfo instance) return;
-        _activeCustomInstancePath = instance.FolderPath;
+        ApplyHomeInstanceSelection(instance, saveSelection: true);
         NavigateTo(2);
         RefreshModTargetInstances(instance.FolderPath);
         ModTargetInstanceBox_SelectionChanged(sender, new SelectionChangedEventArgs(System.Windows.Controls.Primitives.Selector.SelectionChangedEvent, Array.Empty<object>(), Array.Empty<object>()));
@@ -1557,7 +1560,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.2");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.3");
 
             foreach (var jar in jars)
             {
@@ -2304,11 +2307,128 @@ del ""%~f0"" >nul 2>&1
     // ==========================================
 
     private bool _suppressProfileClear;
+    private bool _suppressHomeInstanceSync;
+
+    private void RefreshHomeInstanceSelector(string? preferFolderPath = null, IReadOnlyList<GameInstanceInfo>? instances = null)
+    {
+        if (HomeInstanceBox is null) return;
+        instances ??= _minecraft.Instances.GetInstances();
+
+        var targets = new List<HomeLaunchTarget>
+        {
+            new("Обычная версия", null)
+        };
+        foreach (var inst in instances)
+        {
+            targets.Add(new($"📦 {inst.Name}", inst));
+        }
+
+        _suppressHomeInstanceSync = true;
+        try
+        {
+            HomeInstanceBox.ItemsSource = targets;
+            var match = !string.IsNullOrWhiteSpace(preferFolderPath)
+                ? targets.FirstOrDefault(t => t.Instance != null && t.Instance.FolderPath.Equals(preferFolderPath, StringComparison.OrdinalIgnoreCase))
+                : null;
+
+            if (match != null)
+            {
+                HomeInstanceBox.SelectedItem = match;
+                ApplyHomeInstanceSelection(match.Instance, saveSelection: false);
+            }
+            else
+            {
+                HomeInstanceBox.SelectedIndex = 0;
+                if (!string.IsNullOrWhiteSpace(_activeCustomInstancePath))
+                {
+                    _activeCustomInstancePath = null;
+                    _lastInstancePath = null;
+                }
+                UpdateProfileSummary();
+            }
+        }
+        finally
+        {
+            _suppressHomeInstanceSync = false;
+        }
+    }
+
+    private void ApplyHomeInstanceSelection(GameInstanceInfo? instance, bool saveSelection)
+    {
+        _suppressProfileClear = true;
+        _suppressHomeInstanceSync = true;
+        try
+        {
+            if (instance != null && Directory.Exists(instance.FolderPath))
+            {
+                _activeCustomInstancePath = instance.FolderPath;
+                _lastInstancePath = instance.FolderPath;
+
+                if (HomeInstanceBox?.ItemsSource is IEnumerable<HomeLaunchTarget> targets)
+                {
+                    var match = targets.FirstOrDefault(t => t.Instance != null && t.Instance.FolderPath.Equals(instance.FolderPath, StringComparison.OrdinalIgnoreCase));
+                    if (match != null) HomeInstanceBox.SelectedItem = match;
+                }
+
+                foreach (MinecraftVersion v in VersionBox.Items)
+                {
+                    if (v.Id.Equals(instance.Version, StringComparison.OrdinalIgnoreCase))
+                    {
+                        VersionBox.SelectedItem = v;
+                        break;
+                    }
+                }
+
+                for (int i = 0; i < GameLoaderBox.Items.Count; i++)
+                {
+                    if (string.Equals((GameLoaderBox.Items[i] as ComboBoxItem)?.Tag?.ToString(), instance.Loader, StringComparison.OrdinalIgnoreCase))
+                    {
+                        GameLoaderBox.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                _activeCustomInstancePath = null;
+                _lastInstancePath = null;
+                if (HomeInstanceBox != null && HomeInstanceBox.Items.Count > 0)
+                    HomeInstanceBox.SelectedIndex = 0;
+            }
+        }
+        finally
+        {
+            _suppressHomeInstanceSync = false;
+            _suppressProfileClear = false;
+        }
+
+        UpdateProfileSummary(instance);
+        if (saveSelection)
+            _ = SaveSettingsAsync(_backgroundPath);
+    }
+
+    private void HomeInstanceBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_uiReady || _suppressHomeInstanceSync) return;
+        var selected = HomeInstanceBox.SelectedItem as HomeLaunchTarget;
+        ApplyHomeInstanceSelection(selected?.Instance, saveSelection: true);
+    }
 
     private void GameLoaderBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_uiReady) return;
-        if (!_suppressProfileClear) _activeCustomInstancePath = null;
+        if (!_suppressProfileClear)
+        {
+            _activeCustomInstancePath = null;
+            _lastInstancePath = null;
+            if (HomeInstanceBox != null && HomeInstanceBox.Items.Count > 0)
+            {
+                _suppressHomeInstanceSync = true;
+                HomeInstanceBox.SelectedIndex = 0;
+                _suppressHomeInstanceSync = false;
+            }
+            _ = SaveSettingsAsync(_backgroundPath);
+        }
         if (ModLoaderBox is not null && GameLoaderBox.SelectedIndex >= 0 && GameLoaderBox.SelectedIndex < ModLoaderBox.Items.Count)
             ModLoaderBox.SelectedIndex = GameLoaderBox.SelectedIndex;
         UpdateProfileSummary();
@@ -2316,22 +2436,74 @@ del ""%~f0"" >nul 2>&1
 
     private void ModLoaderBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_uiReady) return;
-        if (GameLoaderBox is not null && ModLoaderBox.SelectedIndex >= 0 && ModLoaderBox.SelectedIndex < GameLoaderBox.Items.Count)
+        if (!_uiReady || _suppressProfileClear) return;
+        // Меняем ядро на главной только если выбрана «Обычная версия», чтобы не сбрасывать активную сборку
+        if (_activeCustomInstancePath == null &&
+            GameLoaderBox is not null &&
+            ModLoaderBox.SelectedIndex >= 0 &&
+            ModLoaderBox.SelectedIndex < GameLoaderBox.Items.Count)
+        {
             GameLoaderBox.SelectedIndex = ModLoaderBox.SelectedIndex;
+        }
     }
 
     private void GameProfile_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (!_suppressProfileClear) _activeCustomInstancePath = null;
+        if (!_uiReady) return;
+        if (!_suppressProfileClear)
+        {
+            _activeCustomInstancePath = null;
+            _lastInstancePath = null;
+            if (HomeInstanceBox != null && HomeInstanceBox.Items.Count > 0)
+            {
+                _suppressHomeInstanceSync = true;
+                HomeInstanceBox.SelectedIndex = 0;
+                _suppressHomeInstanceSync = false;
+            }
+            _ = SaveSettingsAsync(_backgroundPath);
+        }
         UpdateProfileSummary();
     }
-    private void UpdateProfileSummary()
+
+    private void UpdateProfileSummary(GameInstanceInfo? explicitInstance = null)
     {
         if (ProfileSummaryText is null) return;
         var version = (VersionBox.SelectedItem as MinecraftVersion)?.Id ?? "Minecraft";
         var loader = (GameLoaderBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Vanilla";
-        ProfileSummaryText.Text = $"{loader} · {version}";
+
+        var activeInst = explicitInstance;
+        if (activeInst == null && !string.IsNullOrWhiteSpace(_activeCustomInstancePath))
+        {
+            activeInst = (HomeInstanceBox?.SelectedItem as HomeLaunchTarget)?.Instance;
+            if (activeInst == null || !activeInst.FolderPath.Equals(_activeCustomInstancePath, StringComparison.OrdinalIgnoreCase))
+            {
+                activeInst = _minecraft.Instances.GetInstances()
+                    .FirstOrDefault(i => i.FolderPath.Equals(_activeCustomInstancePath, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        if (activeInst != null)
+        {
+            ProfileSummaryText.Text = $"📦 {activeInst.Name}";
+            if (ProfileSummarySubtext != null)
+                ProfileSummarySubtext.Text = $"Сборка из Библиотеки · {activeInst.Loader} · {activeInst.Version} · {activeInst.ModsCount} мод.";
+            if (PlayButton != null)
+            {
+                PlayButton.Content = "▶   ИГРАТЬ";
+                PlayButton.ToolTip = $"Запустить сборку «{activeInst.Name}» ({activeInst.Loader} · {activeInst.Version})";
+            }
+        }
+        else
+        {
+            ProfileSummaryText.Text = $"Обычная версия · {loader} {version}";
+            if (ProfileSummarySubtext != null)
+                ProfileSummarySubtext.Text = "Чистый запуск · каталог релизов Mojang";
+            if (PlayButton != null)
+            {
+                PlayButton.Content = "▶   УСТАНОВИТЬ И ИГРАТЬ";
+                PlayButton.ToolTip = $"Установить и запустить обычную версию {version} ({loader})";
+            }
+        }
     }
 
     private async void VersionFilter_Changed(object sender, RoutedEventArgs e)
@@ -3215,6 +3387,7 @@ del ""%~f0"" >nul 2>&1
         string FxType = "none",
         int FxDensity = 60,
         double FxSpeed = 1.0,
-        DateTime? UpdateSnoozeUntil = null
+        DateTime? UpdateSnoozeUntil = null,
+        string? LastInstancePath = null
     );
 }
