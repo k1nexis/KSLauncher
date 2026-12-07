@@ -6,6 +6,7 @@ interface Env {
   ALLOWED_ORIGIN: string;
   TOKEN_ISSUER: string;
   LAUNCHER_RELEASE_KEY: string;
+  ADMIN_PASSWORD?: string;
   ELY_CLIENT_ID?: string;
   ELY_CLIENT_SECRET?: string;
   ELY_REDIRECT_URI?: string;
@@ -14,7 +15,7 @@ interface Env {
   GEMINI_API_KEY?: string;
   OPENROUTER_API_KEY?: string;
 }
-type Claims = { sub: string; sid: string; iss: string; iat: number; exp: number };
+type Claims = { sub: string; sid: string; iss: string; iat: number; exp: number; role?: string };
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type':'application/json; charset=utf-8', 'cache-control':'no-store' } });
 const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
 const fromB64url = (text: string) => Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/') + '='.repeat((4-text.length%4)%4)), c=>c.charCodeAt(0));
@@ -32,7 +33,131 @@ async function cleanupExpired(env: Env) {
     await env.DB.prepare('DELETE FROM ely_oauth_states WHERE expires_at < ?').bind(now).run();
     await env.DB.prepare('DELETE FROM ely_oauth_tickets WHERE expires_at < ?').bind(now).run();
     await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now).run();
+    await env.DB.prepare('DELETE FROM admin_sessions WHERE expires_at < ?').bind(now).run();
+    await env.DB.prepare('DELETE FROM admin_rate_limits WHERE locked_until < ? AND window_start < ?').bind(now, now - 15 * 60_000).run();
   } catch {}
+}
+
+function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+async function ensureAdminTables(env: Env) {
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS admin_sessions (
+      id TEXT PRIMARY KEY,
+      ip_hash TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    )
+  `).run();
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS admin_rate_limits (
+      ip_hash TEXT PRIMARY KEY,
+      failures INTEGER NOT NULL,
+      window_start INTEGER NOT NULL,
+      locked_until INTEGER NOT NULL
+    )
+  `).run();
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS admin_credentials (
+      id TEXT PRIMARY KEY,
+      salt TEXT NOT NULL,
+      hash TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    )
+  `).run();
+}
+
+async function hashClientIp(request: Request, env: Env): Promise<string> {
+  const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const key = await crypto.subtle.importKey('raw', enc.encode(env.TOKEN_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(ip)));
+  return b64url(sig);
+}
+
+async function checkAdminRateLimit(ipHash: string, env: Env): Promise<{ allowed: boolean; retryAfterSeconds?: number }> {
+  const now = Date.now();
+  const row = await env.DB.prepare('SELECT failures, window_start, locked_until FROM admin_rate_limits WHERE ip_hash = ?')
+    .bind(ipHash)
+    .first<{ failures: number; window_start: number; locked_until: number }>();
+  if (!row) return { allowed: true };
+  if (row.locked_until > now) {
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((row.locked_until - now) / 1000)) };
+  }
+  return { allowed: true };
+}
+
+async function recordAdminFailure(ipHash: string, env: Env): Promise<{ locked: boolean; attemptsLeft: number; retryAfterSeconds?: number }> {
+  const now = Date.now();
+  const windowMs = 15 * 60_000;
+  const maxFailures = 5;
+  const row = await env.DB.prepare('SELECT failures, window_start, locked_until FROM admin_rate_limits WHERE ip_hash = ?')
+    .bind(ipHash)
+    .first<{ failures: number; window_start: number; locked_until: number }>();
+
+  let failures = 1;
+  let windowStart = now;
+  if (row && (now - row.window_start) < windowMs && row.locked_until <= now) {
+    failures = row.failures + 1;
+    windowStart = row.window_start;
+  }
+
+  const lockedUntil = failures >= maxFailures ? now + windowMs : 0;
+  await env.DB.prepare(`
+    INSERT INTO admin_rate_limits (ip_hash, failures, window_start, locked_until)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(ip_hash) DO UPDATE SET failures = excluded.failures, window_start = excluded.window_start, locked_until = excluded.locked_until
+  `).bind(ipHash, failures, windowStart, lockedUntil).run();
+
+  return {
+    locked: lockedUntil > now,
+    attemptsLeft: Math.max(0, maxFailures - failures),
+    retryAfterSeconds: lockedUntil > now ? Math.ceil(windowMs / 1000) : undefined
+  };
+}
+
+async function verifyAdminPassword(candidate: string, env: Env): Promise<boolean> {
+  if (!candidate || candidate.length > 256) return false;
+  const cred = await env.DB.prepare('SELECT salt, hash FROM admin_credentials WHERE id = ?')
+    .bind('primary')
+    .first<{ salt: string; hash: string }>();
+
+  if (cred) {
+    const computed = await hashPassword(candidate, fromB64url(cred.salt));
+    return timingSafeEqualBytes(computed, fromB64url(cred.hash));
+  }
+
+  if (!env.ADMIN_PASSWORD) return false;
+  const a = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(candidate)));
+  const b = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(env.ADMIN_PASSWORD)));
+  return timingSafeEqualBytes(a, b);
+}
+
+async function authenticateAdmin(request: Request, env: Env): Promise<Claims | null> {
+  const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+  if (!token) return null;
+  const claims = await verifyToken(token, env);
+  if (!claims || claims.role !== 'admin' || claims.sub !== 'admin') return null;
+  await ensureAdminTables(env);
+  const session = await env.DB.prepare('SELECT id FROM admin_sessions WHERE id = ? AND expires_at > ?')
+    .bind(claims.sid, Date.now())
+    .first<{ id: string }>();
+  return session ? claims : null;
+}
+
+async function issueAdminSession(ipHash: string, env: Env) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const sid = randomId();
+  const expSec = nowSec + 60 * 60 * 12; // 12 часов
+  await env.DB.prepare('INSERT INTO admin_sessions (id, ip_hash, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .bind(sid, ipHash, expSec * 1000, nowSec * 1000)
+    .run();
+  const accessToken = await signToken({ sub: 'admin', role: 'admin', sid, iss: env.TOKEN_ISSUER, iat: nowSec, exp: expSec }, env.TOKEN_SECRET);
+  return { accessToken, expiresAt: expSec };
 }
 
 function validatePngGeometry(bytes: Uint8Array, kind: 'skin' | 'cape'): string | null {
@@ -112,18 +237,20 @@ function validateIdentity(email: unknown, username: unknown, password: unknown) 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url), origin = request.headers.get('origin');
-    const isAllowedOrigin = (
-      origin === env.ALLOWED_ORIGIN ||
-      origin === 'https://kslauncher.com' ||
-      origin === 'https://www.kslauncher.com' ||
-      origin === 'https://kslauncher.pages.dev' ||
-      origin === 'https://kslauncher-com.pages.dev' ||
-      (origin && origin.endsWith('.pages.dev'))
-    );
+    const allowedOrigins = new Set([
+      env.ALLOWED_ORIGIN,
+      'https://kslauncher.com',
+      'https://www.kslauncher.com',
+      'https://kslauncher.pages.dev',
+      'https://k1nexis.github.io'
+    ].filter(Boolean));
+    const isAllowedOrigin = !!(origin && allowedOrigins.has(origin));
     const headers = {
-      'access-control-allow-origin': isAllowedOrigin && origin ? origin : (env.ALLOWED_ORIGIN || '*'),
+      'access-control-allow-origin': isAllowedOrigin && origin ? origin : (env.ALLOWED_ORIGIN || 'https://kslauncher.pages.dev'),
       'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
       'access-control-allow-headers': 'content-type,authorization',
+      'x-content-type-options': 'nosniff',
+      'x-frame-options': 'DENY',
       'vary': 'Origin'
     };
     if (request.method==='OPTIONS') return new Response(null,{status:204,headers});
@@ -257,6 +384,95 @@ export default {
         const object=await env.ASSETS.get(row.object_key); if(!object) return json({error:'Не найдено'},404);
         return new Response(object.body,{headers:{'content-type':'image/png','cache-control':'public, max-age=300','x-content-type-options':'nosniff'}});
       }
+      // --- ЗАЩИЩЁННАЯ АДМИН-АВТОРИЗАЦИЯ ---
+      if (url.pathname === '/v1/admin/login' && request.method === 'POST') {
+        await ensureAdminTables(env);
+        const ipHash = await hashClientIp(request, env);
+        const limit = await checkAdminRateLimit(ipHash, env);
+        if (!limit.allowed) {
+          return json({
+            error: `Слишком много неудачных попыток. Блокировка на ${Math.ceil((limit.retryAfterSeconds || 60) / 60)} мин.`,
+            retryAfterSeconds: limit.retryAfterSeconds
+          }, 429);
+        }
+
+        let body: { password?: unknown };
+        try {
+          body = await request.json() as { password?: unknown };
+        } catch {
+          return json({ error: 'Некорректный JSON-запрос' }, 400);
+        }
+
+        if (typeof body.password !== 'string' || body.password.length === 0 || body.password.length > 256) {
+          return json({ error: 'Укажите пароль администратора' }, 400);
+        }
+
+        if (!env.ADMIN_PASSWORD) {
+          const hasStoredCred = await env.DB.prepare('SELECT id FROM admin_credentials WHERE id = ?').bind('primary').first();
+          if (!hasStoredCred) return json({ error: 'ADMIN_PASSWORD ещё не настроен на сервере' }, 503);
+        }
+
+        const ok = await verifyAdminPassword(body.password, env);
+        if (!ok) {
+          const fail = await recordAdminFailure(ipHash, env);
+          if (fail.locked) {
+            return json({
+              error: 'Превышен лимит попыток входа. Доступ заблокирован на 15 минут.',
+              retryAfterSeconds: fail.retryAfterSeconds
+            }, 429);
+          }
+          return json({
+            error: `Неверный пароль администратора (осталось попыток: ${fail.attemptsLeft})`,
+            attemptsLeft: fail.attemptsLeft
+          }, 401);
+        }
+
+        await env.DB.prepare('DELETE FROM admin_rate_limits WHERE ip_hash = ?').bind(ipHash).run();
+        const session = await issueAdminSession(ipHash, env);
+        return json({ ok: true, ...session });
+      }
+
+      if (url.pathname === '/v1/admin/me' && request.method === 'GET') {
+        const admin = await authenticateAdmin(request, env);
+        if (!admin) return json({ error: 'Требуется авторизация администратора' }, 401);
+        return json({ ok: true, expiresAt: admin.exp });
+      }
+
+      if (url.pathname === '/v1/admin/logout' && request.method === 'POST') {
+        const admin = await authenticateAdmin(request, env);
+        if (!admin) return json({ error: 'Требуется авторизация администратора' }, 401);
+        await env.DB.prepare('DELETE FROM admin_sessions WHERE id = ?').bind(admin.sid).run();
+        return json({ ok: true });
+      }
+
+      if (url.pathname === '/v1/admin/password' && request.method === 'POST') {
+        const admin = await authenticateAdmin(request, env);
+        if (!admin) return json({ error: 'Требуется авторизация администратора' }, 401);
+
+        const body = await request.json() as { currentPassword?: unknown; newPassword?: unknown };
+        if (typeof body.currentPassword !== 'string' || typeof body.newPassword !== 'string') {
+          return json({ error: 'Укажите текущий и новый пароль' }, 400);
+        }
+        if (body.newPassword.length < 10 || body.newPassword.length > 128) {
+          return json({ error: 'Новый пароль должен быть от 10 до 128 символов' }, 400);
+        }
+        if (!(await verifyAdminPassword(body.currentPassword, env))) {
+          return json({ error: 'Текущий пароль указан неверно' }, 401);
+        }
+
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const digest = await hashPassword(body.newPassword, salt);
+        await env.DB.prepare(`
+          INSERT INTO admin_credentials (id, salt, hash, updated_at)
+          VALUES ('primary', ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET salt = excluded.salt, hash = excluded.hash, updated_at = excluded.updated_at
+        `).bind(b64url(salt), b64url(digest), Date.now()).run();
+
+        // Инвалидируем все остальные сессии администратора
+        await env.DB.prepare('DELETE FROM admin_sessions WHERE id != ?').bind(admin.sid).run();
+        return json({ ok: true });
+      }
+
       // --- РЕАЛЬНАЯ АНАЛИТИКА (TELEMETRY) ---
       if (url.pathname === '/v1/telemetry/event' && request.method === 'POST') {
         try {
@@ -292,6 +508,8 @@ export default {
       }
 
       if (url.pathname === '/v1/telemetry/stats' && request.method === 'GET') {
+        const admin = await authenticateAdmin(request, env);
+        if (!admin) return json({ error: 'Доступ запрещён: требуется токен администратора' }, 401);
         try {
           await env.DB.prepare(`
             CREATE TABLE IF NOT EXISTS telemetry_events (
@@ -361,6 +579,8 @@ export default {
       }
 
       if (url.pathname === '/v1/telemetry/reset' && request.method === 'POST') {
+        const admin = await authenticateAdmin(request, env);
+        if (!admin) return json({ error: 'Доступ запрещён: требуется токен администратора' }, 401);
         try {
           await env.DB.prepare('DELETE FROM telemetry_events').run();
           return json({ success: true, message: 'История аналитики очищена' });
@@ -408,8 +628,16 @@ export default {
       }
 
       if (url.pathname === '/v1/content/home' && request.method === 'POST') {
+        const admin = await authenticateAdmin(request, env);
+        if (!admin) return json({ error: 'Доступ запрещён: требуется токен администратора' }, 401);
         try {
           const body = await request.json<any>();
+          if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return json({ error: 'Некорректное тело запроса' }, 400);
+          }
+          if (body.news !== undefined && (!Array.isArray(body.news) || body.news.length > 50)) {
+            return json({ error: 'Некорректный список новостей' }, 400);
+          }
           const now = Date.now();
           await env.DB.prepare(`
             CREATE TABLE IF NOT EXISTS app_content (

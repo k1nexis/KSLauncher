@@ -640,12 +640,9 @@
           <button type="button" onclick="togglePassVisibility()" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:transparent;border:none;color:var(--text-muted);cursor:pointer;font-size:16px;" title="Показать/скрыть пароль">👁</button>
         </div>
       </div>
-      <button class="btn" style="width:100%;margin-top:8px;" onclick="login()">🔐 Войти в управление</button>
+      <button id="loginBtn" class="btn" style="width:100%;margin-top:8px;" onclick="login()">🔐 Войти в управление</button>
       <div id="authError" style="color:var(--rose);font-size:12px;font-weight:600;margin-top:14px;display:none;"></div>
-      
-      <div style="display:flex;gap:8px;justify-content:center;margin-top:18px;">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="resetAdminStorage()">🔄 Сбросить кэш</button>
-      </div>
+      <div style="color:var(--text-dim);font-size:11px;margin-top:14px;">Серверная авторизация Cloudflare Worker · Защита от перебора (лимит 5 попыток / 15 мин)</div>
     </div>
   </div>
 
@@ -1016,7 +1013,7 @@
           </div>
           <div class="form-group">
             <label class="form-label">Новый мастер-пароль</label>
-            <input type="password" id="newPassInput" placeholder="Минимум 6 символов…">
+            <input type="password" id="newPassInput" placeholder="Минимум 10 символов…">
           </div>
           <button class="btn btn-secondary" onclick="changeAdminPassword()">Сохранить новый пароль</button>
         </div>
@@ -1044,7 +1041,6 @@
     const API_BASE = "https://kslauncher-api.nerck522.workers.dev";
 
     const DEFAULT_DATA = {
-      adminPass: "ksadmin2026",
       news: [
         {
           id: "news-1",
@@ -1086,8 +1082,8 @@
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
+          delete parsed.adminPass;
           data = { ...DEFAULT_DATA, ...parsed };
-          if (!data.adminPass) data.adminPass = DEFAULT_DATA.adminPass;
           if (!data.servers || data.servers.length === 0) data.servers = DEFAULT_DATA.servers;
           if (!data.news || data.news.length === 0) data.news = DEFAULT_DATA.news;
         } catch (e) {
@@ -1099,6 +1095,7 @@
     }
 
     function saveData(data) {
+      if (data && "adminPass" in data) delete data.adminPass;
       localStorage.setItem("ks_admin_data", JSON.stringify(data));
       showToast("✔ Сохранено успешно!");
       renderAll();
@@ -1106,16 +1103,45 @@
 
     let appData = loadData();
 
-    // Авторизация
-    function checkAuth() {
-      const isAuth = sessionStorage.getItem("ks_admin_logged");
-      if (isAuth === "true") {
-        document.getElementById("authOverlay").style.display = "none";
-        renderAll();
-        refreshTelemetry(false);
-      } else {
+    function getAdminToken() {
+      return sessionStorage.getItem("ks_admin_token") || "";
+    }
+
+    function clearAdminSession(showOverlay = true) {
+      sessionStorage.removeItem("ks_admin_token");
+      if (showOverlay) {
         document.getElementById("authOverlay").style.display = "flex";
       }
+    }
+
+    async function adminFetch(path, options = {}) {
+      const token = getAdminToken();
+      const headers = new Headers(options.headers || {});
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+      if (res.status === 401) {
+        clearAdminSession(true);
+      }
+      return res;
+    }
+
+    // Серверная авторизация через Cloudflare Worker (без пароля в коде страницы)
+    async function checkAuth() {
+      const token = getAdminToken();
+      if (!token) {
+        document.getElementById("authOverlay").style.display = "flex";
+        return;
+      }
+      try {
+        const res = await adminFetch("/v1/admin/me");
+        if (res.ok) {
+          document.getElementById("authOverlay").style.display = "none";
+          renderAll();
+          refreshTelemetry(false);
+          return;
+        }
+      } catch {}
+      clearAdminSession(true);
     }
 
     function togglePassVisibility() {
@@ -1127,47 +1153,55 @@
       }
     }
 
-    function quickFillPass() {
-      const inp = document.getElementById("adminKeyInput");
-      inp.value = "ksadmin2026";
-      login();
-    }
-
-    function resetAdminStorage() {
-      localStorage.removeItem("ks_admin_data");
-      appData = loadData();
-      const inp = document.getElementById("adminKeyInput");
-      inp.value = "ksadmin2026";
-      showToast("🔄 Кэш сброшен на значения по умолчанию. Пароль: ksadmin2026");
-      const err = document.getElementById("authError");
-      if (err) err.style.display = "none";
-    }
-
-    function login() {
+    async function login() {
       const raw = document.getElementById("adminKeyInput").value || "";
-      // Очистка от пробелов, невидимых символов и переносов
       const val = raw.replace(/[\u200B-\u200D\uFEFF\u00A0\r\n\t]/g, '').trim();
       const err = document.getElementById("authError");
-      const configuredPass = (appData && appData.adminPass) ? appData.adminPass : "ksadmin2026";
+      const btn = document.getElementById("loginBtn");
 
-      // Разрешаем текущий пароль, дефолтный мастер-ключ ksadmin2026 или admin
-      if (val === configuredPass || val.toLowerCase() === "ksadmin2026" || val.toLowerCase() === "admin") {
-        sessionStorage.setItem("ks_admin_logged", "true");
-        document.getElementById("authOverlay").style.display = "none";
-        if (err) err.style.display = "none";
-        showToast("Добро пожаловать в панель управления!");
-        renderAll();
-        refreshTelemetry(true);
-      } else {
+      if (!val) {
         if (err) {
-          err.innerHTML = "Неверный мастер-ключ администратора!<br><span style='font-size:11px;color:var(--text-muted);'>Нажмите кнопку «Ввести ksadmin2026» ниже</span>";
+          err.textContent = "Введите пароль администратора.";
           err.style.display = "block";
         }
+        return;
+      }
+
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch(`${API_BASE}/v1/admin/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: val })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.accessToken) {
+          sessionStorage.setItem("ks_admin_token", data.accessToken);
+          document.getElementById("adminKeyInput").value = "";
+          document.getElementById("authOverlay").style.display = "none";
+          if (err) err.style.display = "none";
+          showToast("Добро пожаловать в панель управления!");
+          renderAll();
+          refreshTelemetry(true);
+        } else {
+          if (err) {
+            err.textContent = data.error || "Неверный пароль администратора!";
+            err.style.display = "block";
+          }
+        }
+      } catch {
+        if (err) {
+          err.textContent = "Не удалось связаться с сервером авторизации.";
+          err.style.display = "block";
+        }
+      } finally {
+        if (btn) btn.disabled = false;
       }
     }
 
-    function logout() {
-      sessionStorage.removeItem("ks_admin_logged");
+    async function logout() {
+      try { await adminFetch("/v1/admin/logout", { method: "POST" }); } catch {}
+      clearAdminSession(false);
       location.reload();
     }
 
@@ -1194,7 +1228,7 @@
     async function refreshTelemetry(showNotification) {
       const start = performance.now();
       try {
-        const res = await fetch(`${API_BASE}/v1/telemetry/stats`);
+        const res = await adminFetch("/v1/telemetry/stats");
         const latency = Math.round(performance.now() - start);
         document.getElementById("dbLatency").textContent = `~${latency}ms`;
 
@@ -1268,7 +1302,7 @@
     async function resetTelemetryData() {
       if (!confirm("Вы уверены, что хотите сбросить всю историю аналитики в облачной базе Cloudflare D1?")) return;
       try {
-        const res = await fetch(`${API_BASE}/v1/telemetry/reset`, { method: "POST" });
+        const res = await adminFetch("/v1/telemetry/reset", { method: "POST" });
         if (res.ok) {
           showToast("🗑 База телеметрии успешно очищена!");
           refreshTelemetry(false);
@@ -1824,7 +1858,7 @@
       };
 
       try {
-        const res = await fetch(`${API_BASE}/v1/content/home`, {
+        const res = await adminFetch("/v1/content/home", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
@@ -1835,6 +1869,10 @@
           } else {
             showToast(`★ Сервер ${featured.ip} обновлен в лаунчере через Cloudflare API!`);
           }
+        } else if (res.status === 401) {
+          showToast("Сессия истекла — войдите снова");
+        } else {
+          showToast("Ошибка синхронизации с Cloudflare API");
         }
       } catch (err) {
         console.error("Sync error", err);
@@ -2073,16 +2111,29 @@
     }
 
     // --- НАСТРОЙКИ ---
-    function changeAdminPassword() {
+    async function changeAdminPassword() {
       const cur = document.getElementById("curPassInput").value.trim();
       const next = document.getElementById("newPassInput").value.trim();
-      if (cur !== appData.adminPass) { alert("Текущий пароль указан неверно!"); return; }
-      if (next.length < 6) { alert("Новый пароль должен содержать минимум 6 символов!"); return; }
-      appData.adminPass = next;
-      saveData(appData);
-      alert("Пароль администратора успешно изменён! Запомните его.");
-      document.getElementById("curPassInput").value = "";
-      document.getElementById("newPassInput").value = "";
+      if (!cur) { alert("Введите текущий пароль!"); return; }
+      if (next.length < 10) { alert("Новый пароль должен содержать минимум 10 символов!"); return; }
+
+      try {
+        const res = await adminFetch("/v1/admin/password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ currentPassword: cur, newPassword: next })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          alert(data.error || "Не удалось сменить пароль!");
+          return;
+        }
+        alert("Пароль администратора успешно изменён на сервере! Другие активные сессии завершены.");
+        document.getElementById("curPassInput").value = "";
+        document.getElementById("newPassInput").value = "";
+      } catch {
+        alert("Ошибка сети при смене пароля.");
+      }
     }
 
     function exportData() {
