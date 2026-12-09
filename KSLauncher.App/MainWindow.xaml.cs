@@ -75,7 +75,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.3.7";
+    private const string CurrentVersion = "0.3.8";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -202,7 +202,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.7");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.8");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -1476,7 +1476,7 @@ del ""%~f0"" >nul 2>&1
             }
 
             ModsList.ItemsSource = unifiedList;
-            StatusText.Text = $"Найдено проектов в {platform}: {unifiedList.Count}. Нажмите иконку ⬇ для скачивания в лаунчере.";
+            StatusText.Text = $"Найдено проектов в {platform}: {unifiedList.Count}. Нажмите «Установить / Install» для скачивания в лаунчер.";
         }
         catch (Exception ex)
         {
@@ -1596,7 +1596,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.7");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.8");
 
             foreach (var jar in jars)
             {
@@ -2856,6 +2856,8 @@ del ""%~f0"" >nul 2>&1
         Resources["SidebarSurface"] = sidebar;
         Resources["HeroSurface"] = hero;
         Resources["SurfaceBorder"] = border;
+        Resources["AccentSurfaceSoft"] = new SolidColorBrush(TintSurface(Color.FromRgb(22, 32, 36), surfaceAccent, 0.34, 235));
+        Resources["AccentSurfaceHover"] = new SolidColorBrush(TintSurface(Color.FromRgb(28, 42, 46), surfaceAccent, 0.45, 248));
         Background = surfaceBase;
         BackgroundScrim.Background = new SolidColorBrush(TintSurface(Color.FromRgb(10, 14, 16), surfaceAccent, 0.30));
         Resources["LogoAccent"] = new SolidColorBrush(primary);
