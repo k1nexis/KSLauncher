@@ -76,7 +76,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.3.9";
+    private const string CurrentVersion = "0.3.10";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -203,7 +203,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.9");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.10");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -956,6 +956,13 @@ public partial class MainWindow : Window
         LocalizationService.Apply(this, _gameLanguage);
         UpdatePageTitle();
         RefreshHomeModeLocalization();
+        UpdateRamLabels((int)(RamSlider?.Value ?? 4));
+        if (HardwareLabel != null)
+        {
+            HardwareLabel.Text = LocalizationService.T(_gameLanguage,
+                JvmTuning.HardwareSummary,
+                $"{Environment.ProcessorCount} CPU threads (all cores active)");
+        }
         RefreshFriendsUi();
         if (ModsList != null) ModsList.Items.Refresh();
         if (LibraryInstancesList != null) LibraryInstancesList.Items.Refresh();
@@ -1663,7 +1670,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.9");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.10");
 
             foreach (var jar in jars)
             {
@@ -2695,12 +2702,19 @@ del ""%~f0"" >nul 2>&1
 
     private void RamSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (RamLabel is not null) RamLabel.Text = $"{(int)e.NewValue} ГБ";
+        UpdateRamLabels((int)e.NewValue);
+    }
+
+    private void UpdateRamLabels(int gb)
+    {
+        if (RamLabel is not null)
+            RamLabel.Text = LocalizationService.T(_gameLanguage, $"{gb} ГБ", $"{gb} GB");
         if (RamWarningText is null) return;
-        RamWarningText.Text = (int)e.NewValue > JvmTuning.RecommendedHeapMb / 1024
-            ? "Высокое значение: Windows может замедлиться"
-            : "Рекомендуется оставить память системе";
-        RamWarningText.Foreground = (int)e.NewValue > JvmTuning.RecommendedHeapMb / 1024
+        bool high = gb > JvmTuning.RecommendedHeapMb / 1024;
+        RamWarningText.Text = high
+            ? LocalizationService.T(_gameLanguage, "Высокое значение: Windows может замедлиться", "High allocation: Windows may slow down")
+            : LocalizationService.T(_gameLanguage, "Рекомендуется оставить память системе", "Recommended headroom left for Windows");
+        RamWarningText.Foreground = high
             ? System.Windows.Media.Brushes.Orange
             : (System.Windows.Media.Brush)FindResource("Muted");
     }

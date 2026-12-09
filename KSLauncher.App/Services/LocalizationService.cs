@@ -209,6 +209,11 @@ public static class LocalizationService
         ["Атмосферные эффекты частиц (FX)"] = "Atmospheric Particle Effects (FX)",
         ["Анимированные эффекты на фоне лаунчера. Частицы адаптируются под ваши выбранные цвета и градиенты, красиво просвечивая сквозь полупрозрачные окна."] = "Animated background particle effects synced with your accent theme.",
         ["ТИП ЭФФЕКТА"] = "EFFECT TYPE",
+        ["Без эффектов"] = "None",
+        ["Дождь"] = "Rain",
+        ["Снегопад"] = "Snow",
+        ["Парящие искры"] = "Floating Sparks",
+        ["Матричный поток"] = "Matrix Stream",
         ["КОЛИЧЕСТВО ЧАСТИЦ"] = "PARTICLE COUNT",
         ["Скорость движения частиц"] = "Particle speed",
         ["Цвет 1"] = "Color 1",
@@ -320,6 +325,9 @@ public static class LocalizationService
 
     private static void ApplyVisualRecursive(DependencyObject node, bool isEn, HashSet<DependencyObject> visited)
     {
+        if (node is ComboBox or TextBox or PasswordBox)
+            return;
+
         if (visited.Add(node))
             TranslateNode(node, isEn);
 
