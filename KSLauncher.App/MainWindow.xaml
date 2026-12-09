@@ -309,7 +309,7 @@
                   <DockPanel LastChildFill="False" Margin="0,0,0,16">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                       <Border Background="{DynamicResource Accent}" Width="10" Height="10" CornerRadius="5" Margin="0,0,10,0"/>
-                      <TextBlock Text="KS Launcher v0.3.5 • Свежее обновление" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF"/>
+                      <TextBlock Text="KS Launcher v0.3.6 • Свежее обновление" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF"/>
                     </StackPanel>
                     <Border Background="#1C2923" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="8" Padding="10,4" DockPanel.Dock="Right">
                       <TextBlock Text="Что нового" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
@@ -779,7 +779,7 @@
                     <DockPanel LastChildFill="False">
                       <TextBlock Text="ОБНОВЛЕНИЕ ЛАУНЧЕРА" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                       <Border Background="#1A2D23" BorderBrush="#2F4C3B" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Версия v0.3.5" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
+                        <TextBlock Text="Версия v0.3.6" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
                       </Border>
                     </DockPanel>
                     <TextBlock x:Name="UpdateStatusText" Text="Обновляйте лаунчер в 1 клик прямо из настроек без необходимости повторно скачивать установщик." 
@@ -973,6 +973,7 @@
                     </StackPanel>
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Content="🔄 Обновить" Padding="12,9" Margin="0,0,8,0" Click="RefreshFriends_Click" ToolTip="Обновить статусы друзей (в сети / не в сети)"/>
                     <Button Content="📋 Скопировать мой ID" Padding="12,9" Click="CopyMyFriendCode_Click"/>
                   </StackPanel>
                 </DockPanel>
@@ -1009,7 +1010,7 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <TextBox x:Name="AddFriendInputBox" Grid.Column="0" Margin="0,0,10,0" ToolTip="Введите ник, KS-12345678 или вставьте код приглашения KSINV:..."/>
+                  <TextBox x:Name="AddFriendInputBox" Grid.Column="0" Margin="0,0,10,0" ToolTip="Введите точный KS-12345678, реальный ник друга или вставьте код приглашения KSINV:..."/>
                   <Button Grid.Column="1" Content="+ Добавить / Вставить код" Background="{DynamicResource Accent}" Foreground="#FFFFFF" BorderBrush="{DynamicResource Accent}" Padding="14,10" Click="AddFriend_Click"/>
                 </Grid>
               </Border>
@@ -1031,12 +1032,15 @@
                               <StackPanel>
                                 <StackPanel Orientation="Horizontal">
                                   <TextBlock Text="{Binding Username}" FontSize="15" FontWeight="Bold"/>
-                                  <Border Background="#1B2A23" BorderBrush="#2E4438" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                  <Border Background="{Binding OnlineBadgeBg}" BorderBrush="{Binding OnlineBadgeBorder}" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding OnlineBadgeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusColor}"/>
+                                  </Border>
+                                  <Border Background="#1B2A23" BorderBrush="#2E4438" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding SystemBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
                                   </Border>
                                   <TextBlock Text="{Binding FriendId}" FontSize="11" Foreground="{StaticResource Muted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
                                 </StackPanel>
-                                <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,3,0,0"/>
+                                <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{Binding StatusColor}" Margin="0,3,0,0"/>
                               </StackPanel>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">

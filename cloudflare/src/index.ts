@@ -35,7 +35,102 @@ async function cleanupExpired(env: Env) {
     await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now).run();
     await env.DB.prepare('DELETE FROM admin_sessions WHERE expires_at < ?').bind(now).run();
     await env.DB.prepare('DELETE FROM admin_rate_limits WHERE locked_until < ? AND window_start < ?').bind(now, now - 15 * 60_000).run();
+    await env.DB.prepare('DELETE FROM friend_invites WHERE expires_at < ?').bind(now).run();
   } catch {}
+}
+
+let friendsTablesReady = false;
+async function ensureFriendsTables(env: Env) {
+  if (friendsTablesReady) return;
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS friend_profiles (
+      friend_id TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      account_system TEXT NOT NULL,
+      is_online INTEGER NOT NULL DEFAULT 0,
+      is_playing INTEGER NOT NULL DEFAULT 0,
+      server_name TEXT,
+      server_ip TEXT,
+      server_port INTEGER NOT NULL DEFAULT 25565,
+      game_version TEXT,
+      loader TEXT,
+      mods_json TEXT,
+      modpack_json TEXT,
+      is_local_server INTEGER NOT NULL DEFAULT 0,
+      last_seen_at INTEGER NOT NULL
+    )
+  `).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS friend_profiles_username_idx ON friend_profiles(username COLLATE NOCASE)').run();
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS friend_invites (
+      id TEXT PRIMARY KEY,
+      to_friend_id TEXT NOT NULL,
+      from_friend_id TEXT NOT NULL,
+      from_username TEXT NOT NULL,
+      from_account_system TEXT NOT NULL,
+      invite_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    )
+  `).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS friend_invites_target ON friend_invites(to_friend_id, created_at)').run();
+  friendsTablesReady = true;
+}
+
+const FRIEND_ONLINE_TTL_MS = 45_000;
+function normalizeFriendId(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toUpperCase();
+  if (/^KS-\d{8}$/.test(trimmed)) return trimmed;
+  if (/^\d{8}$/.test(trimmed)) return `KS-${trimmed}`;
+  return null;
+}
+
+type FriendProfileRow = {
+  friend_id: string;
+  username: string;
+  account_system: string;
+  is_online: number;
+  is_playing: number;
+  server_name: string | null;
+  server_ip: string | null;
+  server_port: number;
+  game_version: string | null;
+  loader: string | null;
+  mods_json: string | null;
+  modpack_json: string | null;
+  is_local_server: number;
+  last_seen_at: number;
+};
+
+function mapFriendRow(row: FriendProfileRow, now: number) {
+  const online = row.is_online === 1 && (now - row.last_seen_at) <= FRIEND_ONLINE_TTL_MS;
+  let mods: unknown[] = [];
+  let modpack: unknown = null;
+  if (online && row.mods_json) {
+    try { const parsed = JSON.parse(row.mods_json); if (Array.isArray(parsed)) mods = parsed; } catch {}
+  }
+  if (online && row.modpack_json) {
+    try { modpack = JSON.parse(row.modpack_json); } catch {}
+  }
+  return {
+    friendId: row.friend_id,
+    username: row.username,
+    accountSystem: row.account_system,
+    lastSeenAt: row.last_seen_at,
+    presence: {
+      isOnline: online,
+      isPlaying: online && row.is_playing === 1,
+      serverName: online ? row.server_name : null,
+      serverIp: online ? row.server_ip : null,
+      serverPort: row.server_port || 25565,
+      gameVersion: online ? row.game_version : null,
+      loader: online ? (row.loader || 'vanilla') : 'vanilla',
+      mods,
+      modpack,
+      isLocalHostedServer: online && row.is_local_server === 1
+    }
+  };
 }
 
 function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -745,6 +840,149 @@ async function askKsSupportAi(env: Env, question: string): Promise<string> {
           return json({ type: 5 });
         }
         return json({ error: 'Unsupported interaction type' }, 400);
+      }
+
+      if (url.pathname === '/v1/friends/sync' && request.method === 'POST') {
+        await ensureFriendsTables(env);
+        const body = await request.json().catch(() => ({})) as {
+          friendId?: unknown;
+          username?: unknown;
+          accountSystem?: unknown;
+          presence?: {
+            isOnline?: boolean;
+            isPlaying?: boolean;
+            serverName?: string | null;
+            serverIp?: string | null;
+            serverPort?: number;
+            gameVersion?: string | null;
+            loader?: string | null;
+            mods?: unknown[];
+            modpack?: unknown;
+            isLocalHostedServer?: boolean;
+          };
+          friendIds?: unknown;
+        };
+
+        const myId = normalizeFriendId(body.friendId);
+        if (!myId) return json({ error: 'Некорректный Friend ID' }, 400);
+
+        const now = Date.now();
+        const username = typeof body.username === 'string' && body.username.trim()
+          ? body.username.trim().slice(0, 32)
+          : `Игрок ${myId.slice(3)}`;
+        const accountSystem = typeof body.accountSystem === 'string' && body.accountSystem.trim()
+          ? body.accountSystem.trim().slice(0, 24)
+          : 'Offline';
+        const p = body.presence || {};
+        const isOnline = p.isOnline === false ? 0 : 1;
+        const isPlaying = isOnline && p.isPlaying ? 1 : 0;
+        const serverName = typeof p.serverName === 'string' && p.serverName.trim() ? p.serverName.trim().slice(0, 80) : null;
+        const serverIp = typeof p.serverIp === 'string' && p.serverIp.trim() ? p.serverIp.trim().slice(0, 128) : null;
+        const serverPort = typeof p.serverPort === 'number' && p.serverPort >= 1 && p.serverPort <= 65535 ? Math.floor(p.serverPort) : 25565;
+        const gameVersion = typeof p.gameVersion === 'string' && p.gameVersion.trim() ? p.gameVersion.trim().slice(0, 32) : null;
+        const loader = typeof p.loader === 'string' && p.loader.trim() ? p.loader.trim().slice(0, 24) : 'vanilla';
+        const modsJson = Array.isArray(p.mods) && p.mods.length > 0 ? JSON.stringify(p.mods.slice(0, 200)).slice(0, 32_000) : null;
+        const modpackJson = p.modpack && typeof p.modpack === 'object' ? JSON.stringify(p.modpack).slice(0, 4096) : null;
+        const isLocalServer = p.isLocalHostedServer ? 1 : 0;
+
+        await env.DB.prepare(`
+          INSERT INTO friend_profiles (
+            friend_id, username, account_system, is_online, is_playing,
+            server_name, server_ip, server_port, game_version, loader,
+            mods_json, modpack_json, is_local_server, last_seen_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(friend_id) DO UPDATE SET
+            username = excluded.username,
+            account_system = excluded.account_system,
+            is_online = excluded.is_online,
+            is_playing = excluded.is_playing,
+            server_name = excluded.server_name,
+            server_ip = excluded.server_ip,
+            server_port = excluded.server_port,
+            game_version = excluded.game_version,
+            loader = excluded.loader,
+            mods_json = excluded.mods_json,
+            modpack_json = excluded.modpack_json,
+            is_local_server = excluded.is_local_server,
+            last_seen_at = excluded.last_seen_at
+        `).bind(
+          myId, username, accountSystem, isOnline, isPlaying,
+          serverName, serverIp, serverPort, gameVersion, loader,
+          modsJson, modpackJson, isLocalServer, now
+        ).run();
+
+        const rawIds = Array.isArray(body.friendIds) ? body.friendIds : [];
+        const targetIds = Array.from(new Set(rawIds.map(normalizeFriendId).filter((x): x is string => !!x && x !== myId))).slice(0, 100);
+
+        let friends: ReturnType<typeof mapFriendRow>[] = [];
+        if (targetIds.length > 0) {
+          const placeholders = targetIds.map(() => '?').join(',');
+          const rows = await env.DB.prepare(
+            `SELECT friend_id, username, account_system, is_online, is_playing, server_name, server_ip, server_port, game_version, loader, mods_json, modpack_json, is_local_server, last_seen_at FROM friend_profiles WHERE friend_id IN (${placeholders})`
+          ).bind(...targetIds).all<FriendProfileRow>();
+          friends = (rows.results || []).map(r => mapFriendRow(r, now));
+        }
+
+        const invitesRes = await env.DB.prepare(
+          'SELECT id, invite_json FROM friend_invites WHERE to_friend_id = ? AND expires_at > ? ORDER BY created_at DESC LIMIT 20'
+        ).bind(myId, now).all<{ id: string; invite_json: string }>();
+        const inviteRows = invitesRes.results || [];
+        const invites: unknown[] = [];
+        if (inviteRows.length > 0) {
+          for (const row of inviteRows) {
+            try { invites.push(JSON.parse(row.invite_json)); } catch {}
+          }
+          const invPlaceholders = inviteRows.map(() => '?').join(',');
+          await env.DB.prepare(`DELETE FROM friend_invites WHERE id IN (${invPlaceholders})`).bind(...inviteRows.map(r => r.id)).run();
+        }
+
+        return json({ ok: true, serverTime: now, friends, invites });
+      }
+
+      if (url.pathname === '/v1/friends/lookup' && request.method === 'GET') {
+        await ensureFriendsTables(env);
+        const q = (url.searchParams.get('q') || '').trim();
+        if (!q) return json({ error: 'Укажите ник или KS-ID' }, 400);
+        const now = Date.now();
+        const byId = normalizeFriendId(q);
+        if (byId) {
+          const row = await env.DB.prepare(
+            'SELECT friend_id, username, account_system, is_online, is_playing, server_name, server_ip, server_port, game_version, loader, mods_json, modpack_json, is_local_server, last_seen_at FROM friend_profiles WHERE friend_id = ?'
+          ).bind(byId).first<FriendProfileRow>();
+          return json({ matches: row ? [mapFriendRow(row, now)] : [] });
+        }
+        const rows = await env.DB.prepare(
+          'SELECT friend_id, username, account_system, is_online, is_playing, server_name, server_ip, server_port, game_version, loader, mods_json, modpack_json, is_local_server, last_seen_at FROM friend_profiles WHERE username = ? COLLATE NOCASE ORDER BY is_online DESC, last_seen_at DESC LIMIT 5'
+        ).bind(q.slice(0, 32)).all<FriendProfileRow>();
+        return json({ matches: (rows.results || []).map(r => mapFriendRow(r, now)) });
+      }
+
+      if (url.pathname === '/v1/friends/invite' && request.method === 'POST') {
+        await ensureFriendsTables(env);
+        const body = await request.json().catch(() => ({})) as { toFriendId?: unknown; invite?: any };
+        const toId = normalizeFriendId(body.toFriendId);
+        const invite = body.invite;
+        const fromId = normalizeFriendId(invite?.FromFriendId ?? invite?.fromFriendId);
+        if (!toId || !fromId || !invite || typeof invite !== 'object') {
+          return json({ error: 'Некорректные данные приглашения' }, 400);
+        }
+        const id = typeof invite.Id === 'string' && invite.Id ? invite.Id.slice(0, 32) : randomId().slice(0, 12);
+        const fromUsername = String(invite.FromUsername ?? invite.fromUsername ?? 'Player').slice(0, 32);
+        const fromSystem = String(invite.FromAccountSystem ?? invite.fromAccountSystem ?? 'Offline').slice(0, 24);
+        const now = Date.now();
+        await env.DB.prepare(
+          'INSERT INTO friend_invites (id, to_friend_id, from_friend_id, from_username, from_account_system, invite_json, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        ).bind(id, toId, fromId, fromUsername, fromSystem, JSON.stringify(invite).slice(0, 32_000), now, now + 10 * 60_000).run();
+        return json({ ok: true, id });
+      }
+
+      if (url.pathname === '/v1/friends/offline' && request.method === 'POST') {
+        await ensureFriendsTables(env);
+        const body = await request.json().catch(() => ({})) as { friendId?: unknown };
+        const myId = normalizeFriendId(body.friendId);
+        if (!myId) return json({ error: 'Некорректный Friend ID' }, 400);
+        await env.DB.prepare('UPDATE friend_profiles SET is_online = 0, is_playing = 0 WHERE friend_id = ?').bind(myId).run();
+        return json({ ok: true });
       }
 
       return json({error:'Маршрут не найден'},404);

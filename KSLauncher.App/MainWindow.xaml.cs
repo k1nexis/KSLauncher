@@ -75,7 +75,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.3.5";
+    private const string CurrentVersion = "0.3.6";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -182,6 +182,8 @@ public partial class MainWindow : Window
         LoadLibraryInstances();
         LoadJavaRuntimes();
         LoadSavedAccounts();
+        RefreshFriendsUi();
+        _friends.TriggerCloudSync();
         _ = SendTelemetryAsync("launch");
         _ = RefreshServerLivePingAsync();
         _ = CheckForUpdateSilentlyAsync();
@@ -200,7 +202,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.5");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.6");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -534,6 +536,7 @@ public partial class MainWindow : Window
                 UpdateFxHost();
             }
         });
+        _friends.TriggerCloudSync();
     }
 
     private void StopGame_Click(object sender, RoutedEventArgs e)
@@ -1593,7 +1596,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.5");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.6");
 
             foreach (var jar in jars)
             {
@@ -2599,7 +2602,11 @@ del ""%~f0"" >nul 2>&1
             if (ModsList.ItemsSource is null) SearchMods_Click(sender, e);
         }
         if (MainTabs.SelectedIndex == 3) LoadSavedAccounts();
-        if (MainTabs.SelectedIndex == 5) RefreshFriendsUi();
+        if (MainTabs.SelectedIndex == 5)
+        {
+            RefreshFriendsUi();
+            _friends.TriggerCloudSync();
+        }
         if (MainTabs.SelectedIndex == 6) RefreshLocalServersUi();
     }
 
@@ -2918,12 +2925,30 @@ del ""%~f0"" >nul 2>&1
 
     private void InitializeSocialAndServers()
     {
-        _friends.FriendsChanged += () => Dispatcher.Invoke(RefreshFriendsUi);
-        _friends.InviteReceived += invite => Dispatcher.Invoke(() =>
+        _friends.FriendsChanged += () =>
         {
-            RefreshFriendsUi();
-            StatusText.Text = $"Входящее приглашение от {invite.FromUsername}!";
-        });
+            try
+            {
+                if (!Dispatcher.HasShutdownStarted)
+                    Dispatcher.BeginInvoke(RefreshFriendsUi);
+            }
+            catch { }
+        };
+        _friends.InviteReceived += invite =>
+        {
+            try
+            {
+                if (!Dispatcher.HasShutdownStarted)
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        RefreshFriendsUi();
+                        StatusText.Text = $"Входящее приглашение от {invite.FromUsername}!";
+                    });
+                }
+            }
+            catch { }
+        };
 
         _localServers.ConsoleLineReceived += line => Dispatcher.Invoke(() =>
         {
@@ -2933,17 +2958,22 @@ del ""%~f0"" >nul 2>&1
                 ServerConsoleBox.ScrollToEnd();
             }
         });
-        _localServers.ServerStateChanged += () => Dispatcher.Invoke(UpdateSelectedServerStateUi);
+        _localServers.ServerStateChanged += () =>
+        {
+            Dispatcher.Invoke(UpdateSelectedServerStateUi);
+            _friends.TriggerCloudSync();
+        };
 
         Closed += (_, _) =>
         {
+            try { Task.Run(() => _friends.GoOfflineAsync(_elyWorkerUrl)).Wait(1200); } catch { }
             _friends.Dispose();
             _localServers.Dispose();
             _skinServer.Dispose();
             _windowIcon?.Dispose();
         };
 
-        _friends.StartLanSync(GetMyCurrentPresence);
+        _friends.StartSync(() => _elyWorkerUrl, GetMyCurrentPresence);
         LocalLanIpText.Text = $"LAN IP: {FriendsService.GetLocalLanIp()}";
         _ = Task.Run(async () =>
         {
@@ -2962,8 +2992,25 @@ del ""%~f0"" >nul 2>&1
 
     private (string Username, string AccountSystem, FriendPresence Presence) GetMyCurrentPresence()
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            if (Dispatcher.HasShutdownStarted)
+                return ("Player", "Offline", new FriendPresence { IsOnline = false });
+            try
+            {
+                return Dispatcher.Invoke(GetMyCurrentPresence);
+            }
+            catch
+            {
+                return ("Player", "Offline", new FriendPresence { IsOnline = false });
+            }
+        }
+
         var active = _accountManager.GetActiveAccount();
-        var username = active?.Username ?? OfflineNameBox?.Text.Trim() ?? "Player";
+        var offlineNick = OfflineNameBox?.Text?.Trim();
+        var username = !string.IsNullOrWhiteSpace(active?.Username)
+            ? active.Username.Trim()
+            : (!string.IsNullOrWhiteSpace(offlineNick) ? offlineNick : "Player");
         var system = active?.Type?.ToLowerInvariant() switch
         {
             "microsoft" => "Microsoft",
@@ -2976,9 +3023,9 @@ del ""%~f0"" >nul 2>&1
         var presence = new FriendPresence
         {
             IsOnline = true,
-            IsPlaying = _runningGameProcess != null || runningServer != null,
+            IsPlaying = (_runningGameProcess != null && !_runningGameProcess.HasExited) || runningServer != null,
             ServerName = runningServer?.Name,
-            ServerIp = runningServer != null ? FriendsService.GetLocalLanIp() : null,
+            ServerIp = runningServer != null ? (!string.IsNullOrWhiteSpace(_publicIp) ? _publicIp : FriendsService.GetLocalLanIp()) : null,
             ServerPort = runningServer?.Port ?? 25565,
             GameVersion = runningServer?.Version ?? (VersionBox?.SelectedItem as MinecraftVersion)?.Id ?? "1.20.4",
             Loader = runningServer?.Core ?? (GameLoaderBox?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "vanilla",
@@ -2992,6 +3039,10 @@ del ""%~f0"" >nul 2>&1
         if (MyFriendCodeText == null || FriendsList == null) return;
         MyFriendCodeText.Text = _friends.MyFriendCode;
         var active = _accountManager.GetActiveAccount();
+        var offlineNick = OfflineNameBox?.Text?.Trim();
+        var displayNick = !string.IsNullOrWhiteSpace(active?.Username)
+            ? active.Username.Trim()
+            : (!string.IsNullOrWhiteSpace(offlineNick) ? offlineNick : "Player");
         var sysLabel = active?.Type?.ToLowerInvariant() switch
         {
             "microsoft" => "Microsoft",
@@ -2999,15 +3050,23 @@ del ""%~f0"" >nul 2>&1
             "ks" => "KS System",
             _ => "Offline"
         };
-        MyFriendSystemText.Text = $"Система: {sysLabel} ({active?.Username ?? OfflineNameBox.Text.Trim()})";
+        MyFriendSystemText.Text = $"Система: {sysLabel} ({displayNick})";
+
+        var sortedFriends = _friends.Friends
+            .OrderByDescending(f => f.Presence.IsOnline)
+            .ThenByDescending(f => f.Presence.IsPlaying)
+            .ThenByDescending(f => f.AddedAt)
+            .ToList();
+        var onlineCount = sortedFriends.Count(f => f.Presence.IsOnline);
 
         FriendsList.ItemsSource = null;
-        FriendsList.ItemsSource = _friends.Friends;
-        FriendsCountText.Text = $"{_friends.Friends.Count} друз.";
+        FriendsList.ItemsSource = sortedFriends;
+        FriendsCountText.Text = $"{sortedFriends.Count} друз. • {onlineCount} в сети";
 
+        var invites = _friends.PendingInvites;
         InvitesList.ItemsSource = null;
-        InvitesList.ItemsSource = _friends.PendingInvites;
-        InvitesBanner.Visibility = _friends.PendingInvites.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        InvitesList.ItemsSource = invites;
+        InvitesBanner.Visibility = invites.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void CopyMyFriendCode_Click(object sender, RoutedEventArgs e)
@@ -3016,7 +3075,15 @@ del ""%~f0"" >nul 2>&1
         StatusText.Text = $"KS Friend ID скопирован: {_friends.MyFriendCode}";
     }
 
-    private void AddFriend_Click(object sender, RoutedEventArgs e)
+    private async void RefreshFriends_Click(object sender, RoutedEventArgs e)
+    {
+        StatusText.Text = "Обновление статусов друзей...";
+        await _friends.SyncCloudNowAsync();
+        RefreshFriendsUi();
+        StatusText.Text = "Список друзей обновлён.";
+    }
+
+    private async void AddFriend_Click(object sender, RoutedEventArgs e)
     {
         try
         {
@@ -3030,9 +3097,12 @@ del ""%~f0"" >nul 2>&1
                 return;
             }
 
-            var friend = _friends.AddFriend(input);
+            StatusText.Text = "Поиск друга в сети KS Friends...";
+            var friend = await _friends.AddFriendAsync(input, _elyWorkerUrl);
             AddFriendInputBox.Clear();
-            StatusText.Text = $"Друг {friend.Username} ({friend.FriendId}) добавлен!";
+            RefreshFriendsUi();
+            var onlineTxt = friend.Presence.IsOnline ? "в сети" : "не в сети";
+            StatusText.Text = $"Друг {friend.Username} ({friend.FriendId}) добавлен — сейчас {onlineTxt}.";
         }
         catch (Exception ex)
         {
@@ -3046,7 +3116,7 @@ del ""%~f0"" >nul 2>&1
         _friends.RemoveFriend(friend.FriendId);
     }
 
-    private void InviteFriend_Click(object sender, RoutedEventArgs e)
+    private async void InviteFriend_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not FriendProfile friend) return;
         var my = GetMyCurrentPresence();
@@ -3057,22 +3127,10 @@ del ""%~f0"" >nul 2>&1
             return;
         }
         my.Presence.ServerIp = hostIp;
-        _friends.SendInvite(friend, my.Username, my.AccountSystem, my.Presence);
-        var inviteCode = FriendsService.EncodeInviteCode(new FriendInvite
-        {
-            FromFriendId = _friends.MyFriendCode,
-            FromUsername = my.Username,
-            FromAccountSystem = my.AccountSystem,
-            ServerName = my.Presence.ServerName ?? $"Сервер {my.Username}",
-            ServerIp = hostIp,
-            ServerPort = my.Presence.ServerPort,
-            GameVersion = my.Presence.GameVersion ?? "1.20.4",
-            Loader = my.Presence.Loader ?? "vanilla",
-            Mods = my.Presence.Mods,
-            Modpack = my.Presence.Modpack
-        });
+        var invite = await _friends.SendInviteAsync(friend, my.Username, my.AccountSystem, my.Presence, _elyWorkerUrl);
+        var inviteCode = FriendsService.EncodeInviteCode(invite);
         Clipboard.SetText(inviteCode);
-        StatusText.Text = $"Приглашение для {friend.Username} отправлено, а код KSINV скопирован в буфер!";
+        StatusText.Text = $"Приглашение для {friend.Username} отправлено (в сеть и LAN), а код KSINV скопирован в буфер!";
     }
 
     private async void JoinFriend_Click(object sender, RoutedEventArgs e)
@@ -3361,7 +3419,7 @@ del ""%~f0"" >nul 2>&1
         await LaunchGameCoreAsync(_selectedLocalServer.Version, loader, null, "127.0.0.1", _selectedLocalServer.Port);
     }
 
-    private void InviteFriendsToServer_Click(object sender, RoutedEventArgs e)
+    private async void InviteFriendsToServer_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedLocalServer == null) return;
         var my = GetMyCurrentPresence();
@@ -3377,22 +3435,12 @@ del ""%~f0"" >nul 2>&1
             Loader = _selectedLocalServer.Core == "fabric" ? "fabric" : "vanilla",
             IsLocalHostedServer = true
         };
-        _friends.SendInvite(null, my.Username, my.AccountSystem, presence);
+        var invite = await _friends.SendInviteAsync(null, my.Username, my.AccountSystem, presence, _elyWorkerUrl);
 
-        var inviteCode = FriendsService.EncodeInviteCode(new FriendInvite
-        {
-            FromFriendId = _friends.MyFriendCode,
-            FromUsername = my.Username,
-            FromAccountSystem = my.AccountSystem,
-            ServerName = _selectedLocalServer.Name,
-            ServerIp = hostIp,
-            ServerPort = _selectedLocalServer.Port,
-            GameVersion = _selectedLocalServer.Version,
-            Loader = presence.Loader ?? "vanilla"
-        });
+        var inviteCode = FriendsService.EncodeInviteCode(invite);
         Clipboard.SetText(inviteCode);
         ConfirmDialog.ShowSuccess(this, "Приглашение готово",
-            $"Приглашение отправлено в LAN и код приглашения скопирован в буфер обмена!\n\nОтправьте этот код другу (в любую страну) — он сможет вставить его во вкладке «Друзья» и сразу подключиться к {hostIp}:{_selectedLocalServer.Port}.");
+            $"Приглашение отправлено друзьям (в сеть KS Friends и LAN), а код приглашения скопирован в буфер обмена!\n\nВы также можете отправить этот код другу вручную для подключения к {hostIp}:{_selectedLocalServer.Port}.");
     }
 
     private void DeleteLocalServer_Click(object sender, RoutedEventArgs e)
