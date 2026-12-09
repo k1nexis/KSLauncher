@@ -75,7 +75,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.3.4";
+    private const string CurrentVersion = "0.3.5";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -200,7 +200,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.4");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.5");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -386,10 +386,20 @@ public partial class MainWindow : Window
 
             if (!string.IsNullOrWhiteSpace(settings?.GameDirectory))
             {
-                _gameDirectory = settings.GameDirectory;
-                _minecraft.SetInstancesRoot(_gameDirectory);
-                if (GameDirectoryBox != null) GameDirectoryBox.Text = _gameDirectory;
-                if (GameDirectoryStatusText != null) GameDirectoryStatusText.Text = $"Игровая папка: {_gameDirectory}";
+                try
+                {
+                    _minecraft.SetInstancesRoot(settings.GameDirectory);
+                    _gameDirectory = _minecraft.InstancesRoot;
+                    if (GameDirectoryBox != null) GameDirectoryBox.Text = _gameDirectory;
+                    if (GameDirectoryStatusText != null) GameDirectoryStatusText.Text = $"Игровая папка: {_gameDirectory}";
+                }
+                catch
+                {
+                    _minecraft.SetInstancesRoot(null);
+                    _gameDirectory = _minecraft.InstancesRoot;
+                    if (GameDirectoryBox != null) GameDirectoryBox.Text = _gameDirectory;
+                    if (GameDirectoryStatusText != null) GameDirectoryStatusText.Text = $"Папка недоступна, используется: {_gameDirectory}";
+                }
             }
             else
             {
@@ -1583,7 +1593,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.4");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.5");
 
             foreach (var jar in jars)
             {
