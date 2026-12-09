@@ -70,12 +70,13 @@ public partial class MainWindow : Window
     private bool _suppressSettingsWrites;
     private bool _suppressAccountSync;
     private string _gameLanguage = "ru";
+    private string _pendingLanguage = "ru";
     private string? _activeCustomInstancePath;
     private string? _lastInstancePath;
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.3.8";
+    private const string CurrentVersion = "0.3.9";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -202,7 +203,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.8");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.9");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -434,6 +435,7 @@ public partial class MainWindow : Window
             if (!string.IsNullOrWhiteSpace(settings?.GameLanguage))
             {
                 _gameLanguage = settings.GameLanguage;
+                _pendingLanguage = _gameLanguage;
                 foreach (ComboBoxItem item in GameLanguageBox.Items)
                 {
                     if (item.Tag?.ToString() == _gameLanguage)
@@ -443,6 +445,7 @@ public partial class MainWindow : Window
                     }
                 }
             }
+            ApplyLauncherLanguage();
 
             if (!string.IsNullOrWhiteSpace(settings?.JavaPath) && File.Exists(settings.JavaPath))
             {
@@ -922,8 +925,72 @@ public partial class MainWindow : Window
     private void GameLanguageBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_uiReady || _suppressSettingsWrites) return;
-        _gameLanguage = (GameLanguageBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "ru";
-        _ = SaveSettingsAsync(_backgroundPath);
+        _pendingLanguage = (GameLanguageBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "ru";
+        if (LanguageApplyStatus != null)
+        {
+            LanguageApplyStatus.Text = string.Equals(_pendingLanguage, _gameLanguage, StringComparison.OrdinalIgnoreCase)
+                ? LocalizationService.T(_gameLanguage, "Нажмите «Применить» для обновления языка лаунчера", "Click «Apply» to update launcher language")
+                : LocalizationService.T(_gameLanguage, "Нажмите «Применить», чтобы обновить лаунчер с новым языком", "Click «Apply» to refresh the launcher with the new language");
+        }
+    }
+
+    private async void ApplyLanguage_Click(object sender, RoutedEventArgs e)
+    {
+        _pendingLanguage = (GameLanguageBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? _pendingLanguage;
+        _gameLanguage = _pendingLanguage;
+        await SaveSettingsAsync(_backgroundPath);
+        ApplyLauncherLanguage();
+        if (LanguageApplyStatus != null)
+        {
+            LanguageApplyStatus.Text = LocalizationService.T(_gameLanguage,
+                "Язык применён: 🇷🇺 Русский",
+                "Language applied: 🇬🇧 English");
+        }
+        StatusText.Text = LocalizationService.T(_gameLanguage,
+            "Лаунчер обновлён — установлен русский язык.",
+            "Launcher updated — English language applied.");
+    }
+
+    private void ApplyLauncherLanguage()
+    {
+        LocalizationService.Apply(this, _gameLanguage);
+        UpdatePageTitle();
+        RefreshHomeModeLocalization();
+        RefreshFriendsUi();
+        if (ModsList != null) ModsList.Items.Refresh();
+        if (LibraryInstancesList != null) LibraryInstancesList.Items.Refresh();
+        if (LanguageApplyStatus != null && string.Equals(_pendingLanguage, _gameLanguage, StringComparison.OrdinalIgnoreCase))
+        {
+            LanguageApplyStatus.Text = LocalizationService.T(_gameLanguage,
+                "Нажмите «Применить» для обновления языка лаунчера",
+                "Click «Apply» to update launcher language");
+        }
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            LocalizationService.ApplyVisualOnly(this, _gameLanguage);
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void UpdatePageTitle()
+    {
+        if (PageTitle == null || MainTabs?.SelectedItem is not TabItem item) return;
+        var header = item.Header?.ToString() ?? "KS Launcher";
+        PageTitle.Text = header switch
+        {
+            "Главная" => LocalizationService.T(_gameLanguage, "Обзор", "Overview"),
+            "Библиотека" => LocalizationService.T(_gameLanguage, "Библиотека", "Library"),
+            "Моды и ресурсы" => LocalizationService.T(_gameLanguage, "Моды и ресурсы", "Mods & Resources"),
+            "Аккаунты" => LocalizationService.T(_gameLanguage, "Аккаунты", "Accounts"),
+            "Настройки" => LocalizationService.T(_gameLanguage, "Настройки", "Settings"),
+            "KS Friends" => "KS Friends",
+            "Серверы" => LocalizationService.T(_gameLanguage, "Серверы", "Servers"),
+            _ => header
+        };
+    }
+
+    private void RefreshHomeModeLocalization()
+    {
+        UpdateProfileSummary();
     }
 
     // ==========================================
@@ -1596,7 +1663,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.8");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.9");
 
             foreach (var jar in jars)
             {
@@ -2542,22 +2609,32 @@ del ""%~f0"" >nul 2>&1
         {
             ProfileSummaryText.Text = $"📦 {activeInst.Name}";
             if (ProfileSummarySubtext != null)
-                ProfileSummarySubtext.Text = $"Сборка из Библиотеки · {activeInst.Loader} · {activeInst.Version} · {activeInst.ModsCount} мод.";
+                ProfileSummarySubtext.Text = LocalizationService.T(_gameLanguage,
+                    $"Сборка из Библиотеки · {activeInst.Loader} · {activeInst.Version} · {activeInst.ModsCount} мод.",
+                    $"Library build · {activeInst.Loader} · {activeInst.Version} · {activeInst.ModsCount} mods");
             if (PlayButton != null)
             {
-                PlayButton.Content = "▶   ИГРАТЬ";
-                PlayButton.ToolTip = $"Запустить сборку «{activeInst.Name}» ({activeInst.Loader} · {activeInst.Version})";
+                PlayButton.Content = LocalizationService.T(_gameLanguage, "▶   ИГРАТЬ", "▶   PLAY");
+                PlayButton.ToolTip = LocalizationService.T(_gameLanguage,
+                    $"Запустить сборку «{activeInst.Name}» ({activeInst.Loader} · {activeInst.Version})",
+                    $"Launch build «{activeInst.Name}» ({activeInst.Loader} · {activeInst.Version})");
             }
         }
         else
         {
-            ProfileSummaryText.Text = $"Обычная версия · {loader} {version}";
+            ProfileSummaryText.Text = LocalizationService.T(_gameLanguage,
+                $"Обычная версия · {loader} {version}",
+                $"Standard version · {loader} {version}");
             if (ProfileSummarySubtext != null)
-                ProfileSummarySubtext.Text = "Чистый запуск · каталог релизов Mojang";
+                ProfileSummarySubtext.Text = LocalizationService.T(_gameLanguage,
+                    "Чистый запуск · каталог релизов Mojang",
+                    "Clean launch · Mojang releases catalog");
             if (PlayButton != null)
             {
-                PlayButton.Content = "▶   УСТАНОВИТЬ И ИГРАТЬ";
-                PlayButton.ToolTip = $"Установить и запустить обычную версию {version} ({loader})";
+                PlayButton.Content = LocalizationService.T(_gameLanguage, "▶   УСТАНОВИТЬ И ИГРАТЬ", "▶   INSTALL AND PLAY");
+                PlayButton.ToolTip = LocalizationService.T(_gameLanguage,
+                    $"Установить и запустить обычную версию {version} ({loader})",
+                    $"Install and launch standard version {version} ({loader})");
             }
         }
     }
@@ -2581,11 +2658,11 @@ del ""%~f0"" >nul 2>&1
     private void MainTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.OriginalSource, MainTabs) || MainTabs.SelectedItem is not TabItem item) return;
-        PageTitle.Text = item.Header?.ToString() switch
+        UpdatePageTitle();
+        Dispatcher.BeginInvoke(new Action(() =>
         {
-            "Главная" => "Обзор",
-            _ => item.Header?.ToString() ?? "KS Launcher"
-        };
+            LocalizationService.ApplyVisualOnly(this, _gameLanguage);
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
         var buttons = new[] { NavHomeButton, NavLibraryButton, NavModsButton, NavAccountsButton, NavSettingsButton, NavFriendsButton, NavServersButton };
         for (var i = 0; i < buttons.Length; i++)
         {
@@ -3087,7 +3164,9 @@ del ""%~f0"" >nul 2>&1
             "ks" => "KS System",
             _ => "Offline"
         };
-        MyFriendSystemText.Text = $"Система: {sysLabel} ({displayNick})";
+        MyFriendSystemText.Text = LocalizationService.T(_gameLanguage,
+            $"Система: {sysLabel} ({displayNick})",
+            $"System: {sysLabel} ({displayNick})");
 
         var sortedFriends = _friends.Friends
             .OrderByDescending(f => f.Presence.IsOnline)
@@ -3116,13 +3195,18 @@ del ""%~f0"" >nul 2>&1
         }
         if (OutgoingEmptyText != null) OutgoingEmptyText.Visibility = outgoing.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        if (FriendsTabBtn != null) FriendsTabBtn.Content = $"Друзья ({sortedFriends.Count})";
-        if (IncomingTabBtn != null) IncomingTabBtn.Content = $"Отправленные мне ({incoming.Count})";
-        if (OutgoingTabBtn != null) OutgoingTabBtn.Content = $"Отправленные другому ({outgoing.Count})";
+        if (FriendsTabBtn != null) FriendsTabBtn.Content = LocalizationService.T(_gameLanguage, $"Друзья ({sortedFriends.Count})", $"Friends ({sortedFriends.Count})");
+        if (IncomingTabBtn != null) IncomingTabBtn.Content = LocalizationService.T(_gameLanguage, $"Отправленные мне ({incoming.Count})", $"Incoming ({incoming.Count})");
+        if (OutgoingTabBtn != null) OutgoingTabBtn.Content = LocalizationService.T(_gameLanguage, $"Отправленные другому ({outgoing.Count})", $"Outgoing ({outgoing.Count})");
 
-        FriendsCountText.Text = $"{sortedFriends.Count} друз. • {onlineCount} в сети";
+        FriendsCountText.Text = LocalizationService.T(_gameLanguage,
+            $"{sortedFriends.Count} друз. • {onlineCount} в сети",
+            $"{sortedFriends.Count} friends • {onlineCount} online");
         if (NavFriendsButton != null)
-            NavFriendsButton.Content = incoming.Count > 0 ? $"👥    Друзья ({incoming.Count})" : "👥    Друзья";
+        {
+            var navBase = LocalizationService.T(_gameLanguage, "👥    Друзья", "👥    Friends");
+            NavFriendsButton.Content = incoming.Count > 0 ? $"{navBase} ({incoming.Count})" : navBase;
+        }
 
         SetFriendsSubTab(_friendsSubTabIndex);
 

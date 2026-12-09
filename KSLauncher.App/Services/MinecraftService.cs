@@ -280,7 +280,7 @@ public sealed class MinecraftService
             MaximumRamMb = ramMb,
             MinimumRamMb = Math.Min(1024, ramMb),
             GameLauncherName = "KSLauncher",
-            GameLauncherVersion = "0.3.8",
+            GameLauncherVersion = "0.3.9",
             ExtraJvmArguments = jvmArguments,
             ServerIp = string.IsNullOrWhiteSpace(serverIp) ? null : serverIp.Trim(),
             ServerPort = serverPort > 0 ? serverPort : 25565
@@ -1129,7 +1129,7 @@ public sealed class MinecraftService
             var slug = KnownModrinthSlugs.TryGetValue(modId, out var mapped) ? mapped : modId.Replace('_', '-');
 
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.8");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.9");
 
             // Сначала пробуем прямой проект по slug
             var directUrl = $"https://api.modrinth.com/v2/project/{Uri.EscapeDataString(slug)}";
