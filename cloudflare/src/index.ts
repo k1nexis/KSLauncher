@@ -74,7 +74,104 @@ async function ensureFriendsTables(env: Env) {
     )
   `).run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS friend_invites_target ON friend_invites(to_friend_id, created_at)').run();
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS friend_requests (
+      id TEXT PRIMARY KEY,
+      from_friend_id TEXT NOT NULL,
+      to_friend_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at INTEGER NOT NULL,
+      UNIQUE(from_friend_id, to_friend_id)
+    )
+  `).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS friend_requests_to_idx ON friend_requests(to_friend_id, status)').run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS friend_requests_from_idx ON friend_requests(from_friend_id, status)').run();
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS friendships (
+      owner_id TEXT NOT NULL,
+      friend_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (owner_id, friend_id)
+    )
+  `).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS friendships_owner_idx ON friendships(owner_id, created_at)').run();
   friendsTablesReady = true;
+}
+
+type FriendRequestJoinRow = {
+  req_id: string;
+  fid: string;
+  created_at: number;
+  username: string | null;
+  account_system: string | null;
+  is_online: number | null;
+  last_seen_at: number | null;
+};
+
+type FriendshipJoinRow = FriendProfileRow & { fid: string };
+
+async function fetchFriendLists(env: Env, myId: string, now: number) {
+  const fRows = await env.DB.prepare(`
+    SELECT f.friend_id AS fid, p.friend_id, p.username, p.account_system, p.is_online, p.is_playing,
+           p.server_name, p.server_ip, p.server_port, p.game_version, p.loader,
+           p.mods_json, p.modpack_json, p.is_local_server, p.last_seen_at
+    FROM friendships f
+    LEFT JOIN friend_profiles p ON p.friend_id = f.friend_id
+    WHERE f.owner_id = ?
+    ORDER BY f.created_at DESC
+    LIMIT 200
+  `).bind(myId).all<FriendshipJoinRow>();
+
+  const friends = (fRows.results || []).map(r => {
+    if (!r.friend_id) {
+      return {
+        friendId: r.fid,
+        username: `Игрок ${r.fid.slice(3)}`,
+        accountSystem: 'Offline',
+        lastSeenAt: 0,
+        presence: { isOnline: false, isPlaying: false, serverName: null, serverIp: null, serverPort: 25565, gameVersion: null, loader: 'vanilla', mods: [], modpack: null, isLocalHostedServer: false }
+      };
+    }
+    return mapFriendRow(r, now);
+  });
+
+  const inRows = await env.DB.prepare(`
+    SELECT r.id AS req_id, r.from_friend_id AS fid, r.created_at,
+           p.username, p.account_system, p.is_online, p.last_seen_at
+    FROM friend_requests r
+    LEFT JOIN friend_profiles p ON p.friend_id = r.from_friend_id
+    WHERE r.to_friend_id = ? AND r.status = 'pending'
+    ORDER BY r.created_at DESC
+    LIMIT 100
+  `).bind(myId).all<FriendRequestJoinRow>();
+
+  const outRows = await env.DB.prepare(`
+    SELECT r.id AS req_id, r.to_friend_id AS fid, r.created_at,
+           p.username, p.account_system, p.is_online, p.last_seen_at
+    FROM friend_requests r
+    LEFT JOIN friend_profiles p ON p.friend_id = r.to_friend_id
+    WHERE r.from_friend_id = ? AND r.status = 'pending'
+    ORDER BY r.created_at DESC
+    LIMIT 100
+  `).bind(myId).all<FriendRequestJoinRow>();
+
+  const mapReq = (r: FriendRequestJoinRow) => {
+    const isOnline = r.is_online === 1 && r.last_seen_at != null && (now - r.last_seen_at) <= FRIEND_ONLINE_TTL_MS;
+    return {
+      requestId: r.req_id,
+      friendId: r.fid,
+      username: r.username || `Игрок ${r.fid.slice(3)}`,
+      accountSystem: r.account_system || 'Offline',
+      isOnline,
+      createdAt: r.created_at
+    };
+  };
+
+  return {
+    friends,
+    incomingRequests: (inRows.results || []).map(mapReq),
+    outgoingRequests: (outRows.results || []).map(mapReq)
+  };
 }
 
 const FRIEND_ONLINE_TTL_MS = 45_000;
@@ -911,17 +1008,7 @@ async function askKsSupportAi(env: Env, question: string): Promise<string> {
           modsJson, modpackJson, isLocalServer, now
         ).run();
 
-        const rawIds = Array.isArray(body.friendIds) ? body.friendIds : [];
-        const targetIds = Array.from(new Set(rawIds.map(normalizeFriendId).filter((x): x is string => !!x && x !== myId))).slice(0, 100);
-
-        let friends: ReturnType<typeof mapFriendRow>[] = [];
-        if (targetIds.length > 0) {
-          const placeholders = targetIds.map(() => '?').join(',');
-          const rows = await env.DB.prepare(
-            `SELECT friend_id, username, account_system, is_online, is_playing, server_name, server_ip, server_port, game_version, loader, mods_json, modpack_json, is_local_server, last_seen_at FROM friend_profiles WHERE friend_id IN (${placeholders})`
-          ).bind(...targetIds).all<FriendProfileRow>();
-          friends = (rows.results || []).map(r => mapFriendRow(r, now));
-        }
+        const { friends, incomingRequests, outgoingRequests } = await fetchFriendLists(env, myId, now);
 
         const invitesRes = await env.DB.prepare(
           'SELECT id, invite_json FROM friend_invites WHERE to_friend_id = ? AND expires_at > ? ORDER BY created_at DESC LIMIT 20'
@@ -936,7 +1023,96 @@ async function askKsSupportAi(env: Env, question: string): Promise<string> {
           await env.DB.prepare(`DELETE FROM friend_invites WHERE id IN (${invPlaceholders})`).bind(...inviteRows.map(r => r.id)).run();
         }
 
-        return json({ ok: true, serverTime: now, friends, invites });
+        return json({ ok: true, serverTime: now, friends, incomingRequests, outgoingRequests, invites });
+      }
+
+      if (url.pathname === '/v1/friends/request' && request.method === 'POST') {
+        await ensureFriendsTables(env);
+        const body = await request.json().catch(() => ({})) as { fromFriendId?: unknown; targetFriendId?: unknown };
+        const fromId = normalizeFriendId(body.fromFriendId);
+        const toId = normalizeFriendId(body.targetFriendId);
+        if (!fromId || !toId) return json({ error: 'Некорректный Friend ID' }, 400);
+        if (fromId === toId) return json({ error: 'Нельзя добавить собственный KS Friend ID в друзья.' }, 400);
+
+        const now = Date.now();
+        const existingFriend = await env.DB.prepare(
+          'SELECT 1 FROM friendships WHERE owner_id = ? AND friend_id = ?'
+        ).bind(fromId, toId).first();
+        if (existingFriend) {
+          return json({ error: 'Этот игрок уже находится у вас в друзьях.' }, 409);
+        }
+
+        const reverseReq = await env.DB.prepare(
+          "SELECT id FROM friend_requests WHERE from_friend_id = ? AND to_friend_id = ? AND status = 'pending'"
+        ).bind(toId, fromId).first<{ id: string }>();
+
+        if (reverseReq) {
+          await env.DB.prepare('DELETE FROM friend_requests WHERE (from_friend_id = ? AND to_friend_id = ?) OR (from_friend_id = ? AND to_friend_id = ?)')
+            .bind(fromId, toId, toId, fromId).run();
+          await env.DB.prepare('INSERT OR IGNORE INTO friendships (owner_id, friend_id, created_at) VALUES (?, ?, ?), (?, ?, ?)')
+            .bind(fromId, toId, now, toId, fromId, now).run();
+          const lists = await fetchFriendLists(env, fromId, now);
+          return json({ ok: true, status: 'accepted', ...lists });
+        }
+
+        const existingReq = await env.DB.prepare(
+          "SELECT id FROM friend_requests WHERE from_friend_id = ? AND to_friend_id = ? AND status = 'pending'"
+        ).bind(fromId, toId).first<{ id: string }>();
+        if (existingReq) {
+          return json({ error: 'Вы уже отправили запрос этому игроку.' }, 409);
+        }
+
+        await env.DB.prepare(
+          "INSERT INTO friend_requests (id, from_friend_id, to_friend_id, status, created_at) VALUES (?, ?, ?, 'pending', ?)"
+        ).bind(randomId().slice(0, 12), fromId, toId, now).run();
+        const lists = await fetchFriendLists(env, fromId, now);
+        return json({ ok: true, status: 'sent', ...lists });
+      }
+
+      if (url.pathname === '/v1/friends/requests/respond' && request.method === 'POST') {
+        await ensureFriendsTables(env);
+        const body = await request.json().catch(() => ({})) as { myFriendId?: unknown; fromFriendId?: unknown; action?: unknown };
+        const myId = normalizeFriendId(body.myFriendId);
+        const fromId = normalizeFriendId(body.fromFriendId);
+        const action = body.action === 'accept' ? 'accept' : (body.action === 'decline' ? 'decline' : null);
+        if (!myId || !fromId || !action) return json({ error: 'Некорректные параметры запроса' }, 400);
+
+        const now = Date.now();
+        await env.DB.prepare('DELETE FROM friend_requests WHERE (from_friend_id = ? AND to_friend_id = ?) OR (from_friend_id = ? AND to_friend_id = ?)')
+          .bind(fromId, myId, myId, fromId).run();
+
+        if (action === 'accept') {
+          await env.DB.prepare('INSERT OR IGNORE INTO friendships (owner_id, friend_id, created_at) VALUES (?, ?, ?), (?, ?, ?)')
+            .bind(myId, fromId, now, fromId, myId, now).run();
+        }
+
+        const lists = await fetchFriendLists(env, myId, now);
+        return json({ ok: true, action, ...lists });
+      }
+
+      if (url.pathname === '/v1/friends/requests/cancel' && request.method === 'POST') {
+        await ensureFriendsTables(env);
+        const body = await request.json().catch(() => ({})) as { myFriendId?: unknown; toFriendId?: unknown };
+        const myId = normalizeFriendId(body.myFriendId);
+        const toId = normalizeFriendId(body.toFriendId);
+        if (!myId || !toId) return json({ error: 'Некорректные параметры запроса' }, 400);
+
+        await env.DB.prepare('DELETE FROM friend_requests WHERE from_friend_id = ? AND to_friend_id = ?').bind(myId, toId).run();
+        const lists = await fetchFriendLists(env, myId, Date.now());
+        return json({ ok: true, ...lists });
+      }
+
+      if (url.pathname === '/v1/friends/remove' && request.method === 'POST') {
+        await ensureFriendsTables(env);
+        const body = await request.json().catch(() => ({})) as { myFriendId?: unknown; targetFriendId?: unknown };
+        const myId = normalizeFriendId(body.myFriendId);
+        const targetId = normalizeFriendId(body.targetFriendId);
+        if (!myId || !targetId) return json({ error: 'Некорректные параметры запроса' }, 400);
+
+        await env.DB.prepare('DELETE FROM friendships WHERE (owner_id = ? AND friend_id = ?) OR (owner_id = ? AND friend_id = ?)')
+          .bind(myId, targetId, targetId, myId).run();
+        const lists = await fetchFriendLists(env, myId, Date.now());
+        return json({ ok: true, ...lists });
       }
 
       if (url.pathname === '/v1/friends/lookup' && request.method === 'GET') {

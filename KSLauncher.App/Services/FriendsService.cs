@@ -82,6 +82,29 @@ public sealed class FriendProfile
     public string StatusColor => !Presence.IsOnline ? "#6B7B73" : (Presence.IsPlaying ? "#34D399" : "#38BDF8");
 }
 
+public sealed class FriendRequestItem
+{
+    public string RequestId { get; set; } = "";
+    public string FriendId { get; set; } = "";
+    public string Username { get; set; } = "";
+    public string AccountSystem { get; set; } = "Offline";
+    public bool IsOnline { get; set; }
+    public long CreatedAt { get; set; }
+
+    public string SystemBadge => AccountSystem switch
+    {
+        "KS System" => "KS",
+        "Microsoft" => "MS",
+        "Ely.by" => "ELY",
+        _ => "OFFLINE"
+    };
+
+    public string OnlineBadgeText => IsOnline ? "В сети" : "Не в сети";
+    public string StatusColor => IsOnline ? "#34D399" : "#6B7B73";
+    public string OnlineBadgeBg => IsOnline ? "#143025" : "#1C211E";
+    public string OnlineBadgeBorder => IsOnline ? "#245C45" : "#2D3631";
+}
+
 public sealed class FriendInvite
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
@@ -101,6 +124,8 @@ public sealed class FriendInvite
         ? $"{FromUsername} ({FromAccountSystem}) зовёт вас в сборку «{Modpack.Title}» ({GameVersion} • {Loader}) на сервер {ServerIp}:{ServerPort}"
         : $"{FromUsername} ({FromAccountSystem}) зовёт вас на сервер {ServerIp}:{ServerPort} ({GameVersion} • {Loader})";
 }
+
+public sealed record FriendRequestSendResult(bool AutoAccepted, string TargetFriendId, string TargetUsername);
 
 internal sealed class FriendsStoreData
 {
@@ -128,11 +153,15 @@ internal sealed class CloudFriendDto
     public FriendPresence? Presence { get; set; }
 }
 
-internal sealed class CloudSyncResponse
+internal sealed class CloudListsResponse
 {
     public bool Ok { get; set; }
+    public string? Status { get; set; }
+    public string? Error { get; set; }
     public long ServerTime { get; set; }
     public List<CloudFriendDto>? Friends { get; set; }
+    public List<FriendRequestItem>? IncomingRequests { get; set; }
+    public List<FriendRequestItem>? OutgoingRequests { get; set; }
     public List<FriendInvite>? Invites { get; set; }
 }
 
@@ -152,6 +181,8 @@ public sealed class FriendsService : IDisposable
     private readonly string _filePath;
     private readonly object _syncLock = new();
     private FriendsStoreData _data = new();
+    private List<FriendRequestItem> _incomingRequests = new();
+    private List<FriendRequestItem> _outgoingRequests = new();
     private UdpClient? _udpListener;
     private CancellationTokenSource? _syncCts;
     private readonly SemaphoreSlim _cloudSyncSignal = new(0, 1);
@@ -169,6 +200,14 @@ public sealed class FriendsService : IDisposable
     public IReadOnlyList<FriendProfile> Friends
     {
         get { lock (_syncLock) return _data.Friends.ToList(); }
+    }
+    public IReadOnlyList<FriendRequestItem> IncomingRequests
+    {
+        get { lock (_syncLock) return _incomingRequests.ToList(); }
+    }
+    public IReadOnlyList<FriendRequestItem> OutgoingRequests
+    {
+        get { lock (_syncLock) return _outgoingRequests.ToList(); }
     }
     public IReadOnlyList<FriendInvite> PendingInvites
     {
@@ -202,7 +241,6 @@ public sealed class FriendsService : IDisposable
             Save();
         }
 
-        // При старте все друзья считаются оффлайн до получения свежего ответа от сервера или LAN
         foreach (var f in _data.Friends)
         {
             f.Presence ??= new FriendPresence();
@@ -223,7 +261,7 @@ public sealed class FriendsService : IDisposable
         return digits.Length == 8 && digits.All(char.IsDigit);
     }
 
-    private static string? TryNormalizeKsCode(string raw)
+    public static string? TryNormalizeKsCode(string raw)
     {
         var trimmed = raw.Trim().ToUpperInvariant();
         if (trimmed.StartsWith("KS-", StringComparison.Ordinal) && trimmed.Length == 11 && trimmed[3..].All(char.IsDigit))
@@ -266,11 +304,14 @@ public sealed class FriendsService : IDisposable
         return $"KS-{num}";
     }
 
-    public async Task<FriendProfile> AddFriendAsync(string identifier, string workerBaseUrl, CancellationToken cancellationToken = default)
+    public async Task<FriendRequestSendResult> SendFriendRequestAsync(string identifier, string workerBaseUrl, CancellationToken cancellationToken = default)
     {
         var raw = (identifier ?? "").Trim();
         if (string.IsNullOrWhiteSpace(raw))
             throw new ArgumentException("Введите ник или ID друга (например KS-12345678).");
+
+        if (string.IsNullOrWhiteSpace(workerBaseUrl) || !Uri.TryCreate(workerBaseUrl.Trim(), UriKind.Absolute, out var root))
+            throw new InvalidOperationException("Не настроен адрес сервера KS Friends.");
 
         var code = TryNormalizeKsCode(raw);
         var cleanNick = raw;
@@ -283,92 +324,144 @@ public sealed class FriendsService : IDisposable
         }
 
         var query = code ?? cleanNick;
-        if (!string.IsNullOrWhiteSpace(workerBaseUrl) && Uri.TryCreate(workerBaseUrl.Trim(), UriKind.Absolute, out var root))
+        List<CloudFriendDto>? matches = null;
+        using (var lookupResp = await Http.GetAsync(new Uri(root, $"/v1/friends/lookup?q={Uri.EscapeDataString(query)}"), cancellationToken))
         {
-            bool networkSucceeded = false;
-            List<CloudFriendDto>? matches = null;
-            try
+            if (lookupResp.IsSuccessStatusCode)
             {
-                using var resp = await Http.GetAsync(new Uri(root, $"/v1/friends/lookup?q={Uri.EscapeDataString(query)}"), cancellationToken);
-                if (resp.IsSuccessStatusCode)
-                {
-                    networkSucceeded = true;
-                    var dto = await resp.Content.ReadFromJsonAsync<CloudLookupResponse>(ReadJsonOptions, cancellationToken);
-                    matches = dto?.Matches;
-                }
-            }
-            catch (OperationCanceledException) { throw; }
-            catch { }
-
-            if (matches != null && matches.Count > 1 && code == null)
-            {
-                var lines = matches.Select(m =>
-                {
-                    var st = m.Presence?.IsOnline == true ? "В сети" : "Не в сети";
-                    return $"• {m.Username} ({m.FriendId} • {m.AccountSystem} • {st})";
-                });
-                throw new InvalidOperationException(
-                    $"Найдено несколько игроков с ником «{cleanNick}»:\n{string.Join("\n", lines)}\n\nЧтобы не перепутать друга, введите его точный KS-ID.");
-            }
-
-            if (matches != null && matches.Count >= 1)
-            {
-                var match = matches[0];
-                var resolvedId = TryNormalizeKsCode(match.FriendId ?? "") ?? code ?? throw new InvalidOperationException("Сервер вернул некорректный ID друга.");
-                if (resolvedId.Equals(_data.MyFriendCode, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("Нельзя добавить собственный KS Friend ID в друзья.");
-
-                var resolvedNick = !string.IsNullOrWhiteSpace(match.Username) ? match.Username! : $"Игрок {resolvedId[3..]}";
-                var resolvedSystem = !string.IsNullOrWhiteSpace(match.AccountSystem) ? match.AccountSystem! : "Offline";
-
-                FriendProfile added;
-                lock (_syncLock)
-                {
-                    var existing = _data.Friends.FirstOrDefault(f => f.FriendId.Equals(resolvedId, StringComparison.OrdinalIgnoreCase));
-                    if (existing != null)
-                    {
-                        if (!IsPlaceholderUsername(resolvedNick, resolvedId))
-                            existing.Username = resolvedNick;
-                        existing.AccountSystem = resolvedSystem;
-                        if (match.Presence != null)
-                            existing.Presence = match.Presence;
-                        Save();
-                        FriendsChanged?.Invoke();
-                        throw new InvalidOperationException($"Друг {existing.Username} ({existing.FriendId}) уже добавлен в список.");
-                    }
-
-                    added = new FriendProfile
-                    {
-                        FriendId = resolvedId,
-                        Username = resolvedNick,
-                        AccountSystem = resolvedSystem,
-                        IsTestFriend = false,
-                        AddedAt = DateTime.UtcNow,
-                        LastSeenUtc = match.LastSeenAt > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(match.LastSeenAt).UtcDateTime : null,
-                        Presence = match.Presence ?? new FriendPresence { IsOnline = false }
-                    };
-                    if (added.Presence.IsOnline)
-                        _lastCloudOnlineUtc[added.FriendId] = DateTime.UtcNow;
-                    _data.Friends.Insert(0, added);
-                }
-
-                Save();
-                FriendsChanged?.Invoke();
-                TriggerCloudSync();
-                return added;
-            }
-
-            // Если сервер доступен, но по нику (не по KS-ID) никого не нашли — лучше предупредить, а не выдумывать фейковый ID
-            if (networkSucceeded && code == null)
-            {
-                throw new InvalidOperationException(
-                    $"Игрок с ником «{cleanNick}» ещё не зарегистрирован в сети KS Friends.\nПопросите друга открыть лаунчер (v0.3.6+) или добавьте его по ID (например KS-12345678).");
+                var dto = await lookupResp.Content.ReadFromJsonAsync<CloudLookupResponse>(ReadJsonOptions, cancellationToken);
+                matches = dto?.Matches;
             }
         }
 
-        var localFriend = AddFriend(identifier);
-        TriggerCloudSync();
-        return localFriend;
+        if (matches != null && matches.Count > 1 && code == null)
+        {
+            var lines = matches.Select(m =>
+            {
+                var st = m.Presence?.IsOnline == true ? "В сети" : "Не в сети";
+                return $"• {m.Username} ({m.FriendId} • {m.AccountSystem} • {st})";
+            });
+            throw new InvalidOperationException(
+                $"Найдено несколько игроков с ником «{cleanNick}»:\n{string.Join("\n", lines)}\n\nЧтобы не перепутать друга, введите его точный KS-ID.");
+        }
+
+        string targetId;
+        string targetNick;
+        if (matches != null && matches.Count >= 1)
+        {
+            var m = matches[0];
+            targetId = TryNormalizeKsCode(m.FriendId ?? "") ?? code ?? throw new InvalidOperationException("Сервер вернул некорректный ID друга.");
+            targetNick = !string.IsNullOrWhiteSpace(m.Username) ? m.Username! : $"Игрок {targetId[3..]}";
+        }
+        else if (code != null)
+        {
+            targetId = code;
+            targetNick = $"Игрок {code[3..]}";
+        }
+        else
+        {
+            throw new InvalidOperationException(
+                $"Игрок с ником «{cleanNick}» не найден в сети KS Friends.\nПопросите друга открыть обновлённый лаунчер (v0.3.7) или отправьте запрос по его KS-ID.");
+        }
+
+        if (targetId.Equals(_data.MyFriendCode, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Нельзя отправить запрос в друзья самому себе.");
+
+        using var reqResp = await Http.PostAsJsonAsync(new Uri(root, "/v1/friends/request"), new
+        {
+            fromFriendId = _data.MyFriendCode,
+            targetFriendId = targetId
+        }, cancellationToken);
+
+        var body = await reqResp.Content.ReadAsStringAsync(cancellationToken);
+        CloudListsResponse? lists = null;
+        try { lists = JsonSerializer.Deserialize<CloudListsResponse>(body, ReadJsonOptions); } catch { }
+
+        if (!reqResp.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException(!string.IsNullOrWhiteSpace(lists?.Error)
+                ? lists!.Error
+                : $"Не удалось отправить запрос в друзья (HTTP {(int)reqResp.StatusCode}).");
+        }
+
+        if (lists != null)
+            ApplyCloudLists(lists, DateTime.UtcNow);
+
+        bool accepted = string.Equals(lists?.Status, "accepted", StringComparison.OrdinalIgnoreCase);
+        return new FriendRequestSendResult(accepted, targetId, targetNick);
+    }
+
+    public async Task<bool> RespondFriendRequestAsync(string fromFriendId, bool accept, string workerBaseUrl, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(workerBaseUrl) || !Uri.TryCreate(workerBaseUrl.Trim(), UriKind.Absolute, out var root))
+            return false;
+
+        using var resp = await Http.PostAsJsonAsync(new Uri(root, "/v1/friends/requests/respond"), new
+        {
+            myFriendId = _data.MyFriendCode,
+            fromFriendId,
+            action = accept ? "accept" : "decline"
+        }, cancellationToken);
+
+        var body = await resp.Content.ReadAsStringAsync(cancellationToken);
+        CloudListsResponse? lists = null;
+        try { lists = JsonSerializer.Deserialize<CloudListsResponse>(body, ReadJsonOptions); } catch { }
+
+        if (!resp.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException(!string.IsNullOrWhiteSpace(lists?.Error)
+                ? lists!.Error
+                : $"Ошибка обработки заявки (HTTP {(int)resp.StatusCode}).");
+        }
+
+        if (lists != null)
+            ApplyCloudLists(lists, DateTime.UtcNow);
+        return accept;
+    }
+
+    public async Task CancelOutgoingRequestAsync(string toFriendId, string workerBaseUrl, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(workerBaseUrl) || !Uri.TryCreate(workerBaseUrl.Trim(), UriKind.Absolute, out var root))
+            return;
+
+        using var resp = await Http.PostAsJsonAsync(new Uri(root, "/v1/friends/requests/cancel"), new
+        {
+            myFriendId = _data.MyFriendCode,
+            toFriendId
+        }, cancellationToken);
+
+        if (resp.IsSuccessStatusCode)
+        {
+            var lists = await resp.Content.ReadFromJsonAsync<CloudListsResponse>(ReadJsonOptions, cancellationToken);
+            if (lists != null)
+                ApplyCloudLists(lists, DateTime.UtcNow);
+        }
+    }
+
+    public async Task RemoveFriendAsync(string friendId, string workerBaseUrl, CancellationToken cancellationToken = default)
+    {
+        if (!string.IsNullOrWhiteSpace(workerBaseUrl) && Uri.TryCreate(workerBaseUrl.Trim(), UriKind.Absolute, out var root))
+        {
+            try
+            {
+                using var resp = await Http.PostAsJsonAsync(new Uri(root, "/v1/friends/remove"), new
+                {
+                    myFriendId = _data.MyFriendCode,
+                    targetFriendId = friendId
+                }, cancellationToken);
+                if (resp.IsSuccessStatusCode)
+                {
+                    var lists = await resp.Content.ReadFromJsonAsync<CloudListsResponse>(ReadJsonOptions, cancellationToken);
+                    if (lists != null)
+                    {
+                        ApplyCloudLists(lists, DateTime.UtcNow);
+                        return;
+                    }
+                }
+            }
+            catch { }
+        }
+        RemoveFriend(friendId);
     }
 
     public FriendProfile AddFriend(string identifier)
@@ -583,7 +676,7 @@ public sealed class FriendsService : IDisposable
             catch { }
         }, token);
 
-        // 2. LAN Broadcaster + LAN timeout sweep
+        // 2. LAN Broadcaster + timeout sweep
         _ = Task.Run(async () =>
         {
             while (!token.IsCancellationRequested)
@@ -601,7 +694,6 @@ public sealed class FriendsService : IDisposable
                     };
                     BroadcastPacket(packet);
 
-                    // Если LAN-друг замолчал и его нет в облаке — переводим в "Не в сети"
                     bool expiredAny = false;
                     var now = DateTime.UtcNow;
                     lock (_syncLock)
@@ -627,10 +719,9 @@ public sealed class FriendsService : IDisposable
             }
         }, token);
 
-        // 3. Cloud Sync loop (работает через интернет между любыми ПК)
+        // 3. Cloud Sync loop
         _ = Task.Run(async () =>
         {
-            // Короткая пауза, чтобы InitializeAsync успел загрузить профиль и настройки Worker URL
             try { await Task.Delay(1200, token); } catch { return; }
 
             while (!token.IsCancellationRequested)
@@ -651,7 +742,6 @@ public sealed class FriendsService : IDisposable
         }, token);
     }
 
-    // Сохраняем обратную совместимость сигнатуры, если вызывается где-то напрямую
     public void StartLanSync(Func<(string Username, string AccountSystem, FriendPresence Presence)> getMyState)
         => StartSync(() => "https://kslauncher-api.nerck522.workers.dev/", getMyState);
 
@@ -676,114 +766,151 @@ public sealed class FriendsService : IDisposable
         if (!Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out var root)) return;
 
         var my = getState();
-        List<string> friendIds;
-        lock (_syncLock)
-        {
-            friendIds = _data.Friends.Select(f => f.FriendId).ToList();
-        }
-
         var payload = new
         {
             friendId = _data.MyFriendCode,
             username = string.IsNullOrWhiteSpace(my.Username) ? "Player" : my.Username.Trim(),
             accountSystem = string.IsNullOrWhiteSpace(my.AccountSystem) ? "Offline" : my.AccountSystem,
-            presence = my.Presence,
-            friendIds
+            presence = my.Presence
         };
 
         using var response = await Http.PostAsJsonAsync(new Uri(root, "/v1/friends/sync"), payload, cancellationToken);
         if (!response.IsSuccessStatusCode) return;
 
-        var syncRes = await response.Content.ReadFromJsonAsync<CloudSyncResponse>(ReadJsonOptions, cancellationToken);
+        var syncRes = await response.Content.ReadFromJsonAsync<CloudListsResponse>(ReadJsonOptions, cancellationToken);
         if (syncRes == null) return;
 
+        ApplyCloudLists(syncRes, DateTime.UtcNow);
+    }
+
+    private void ApplyCloudLists(CloudListsResponse res, DateTime now)
+    {
         bool uiDirty = false;
         bool profileSavedDirty = false;
-        var now = DateTime.UtcNow;
 
-        if (syncRes.Friends != null)
+        lock (_syncLock)
         {
-            lock (_syncLock)
+            if (res.Friends != null)
             {
-                foreach (var dto in syncRes.Friends)
+                var nextFriends = new List<FriendProfile>(res.Friends.Count);
+                var oldById = _data.Friends.ToDictionary(f => f.FriendId, StringComparer.OrdinalIgnoreCase);
+
+                foreach (var dto in res.Friends)
                 {
                     if (string.IsNullOrWhiteSpace(dto.FriendId)) continue;
-                    var existing = _data.Friends.FirstOrDefault(f =>
-                        f.FriendId.Equals(dto.FriendId, StringComparison.OrdinalIgnoreCase));
-                    if (existing == null) continue;
+                    var fid = dto.FriendId.Trim().ToUpperInvariant();
+                    oldById.TryGetValue(fid, out var existing);
 
-                    // Обновляем реальный ник друга, как только он стал известен
-                    if (!IsPlaceholderUsername(dto.Username, existing.FriendId) &&
-                        !string.Equals(existing.Username, dto.Username!.Trim(), StringComparison.Ordinal))
-                    {
-                        existing.Username = dto.Username!.Trim();
-                        profileSavedDirty = true;
-                        uiDirty = true;
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(dto.AccountSystem) &&
-                        !string.Equals(existing.AccountSystem, dto.AccountSystem, StringComparison.Ordinal))
-                    {
-                        existing.AccountSystem = dto.AccountSystem!;
-                        profileSavedDirty = true;
-                        uiDirty = true;
-                    }
-
-                    if (dto.LastSeenAt > 0)
-                        existing.LastSeenUtc = DateTimeOffset.FromUnixTimeMilliseconds(dto.LastSeenAt).UtcDateTime;
+                    var resolvedNick = !IsPlaceholderUsername(dto.Username, fid)
+                        ? dto.Username!.Trim()
+                        : (existing != null && !IsPlaceholderUsername(existing.Username, fid) ? existing.Username : $"Игрок {fid[3..]}");
+                    var resolvedSys = !string.IsNullOrWhiteSpace(dto.AccountSystem)
+                        ? dto.AccountSystem!
+                        : (existing?.AccountSystem ?? "Offline");
 
                     var cloudPresence = dto.Presence ?? new FriendPresence();
-                    bool lanFresh = _lastLanSeenUtc.TryGetValue(existing.FriendId, out var lanAt) &&
-                                    (now - lanAt) <= LanFreshTimeout;
+                    bool lanFresh = _lastLanSeenUtc.TryGetValue(fid, out var lanAt) && (now - lanAt) <= LanFreshTimeout;
+                    if (cloudPresence.IsOnline)
+                        _lastCloudOnlineUtc[fid] = now;
+                    else
+                        _lastCloudOnlineUtc.Remove(fid);
 
+                    FriendPresence mergedPresence;
                     if (cloudPresence.IsOnline)
                     {
-                        _lastCloudOnlineUtc[existing.FriendId] = now;
+                        if (string.IsNullOrWhiteSpace(cloudPresence.ServerIp) && lanFresh && existing != null)
+                            cloudPresence.ServerIp = existing.Presence.ServerIp;
+                        mergedPresence = cloudPresence;
+                    }
+                    else if (lanFresh && existing != null)
+                    {
+                        mergedPresence = existing.Presence;
                     }
                     else
                     {
-                        _lastCloudOnlineUtc.Remove(existing.FriendId);
+                        mergedPresence = new FriendPresence { IsOnline = false, IsPlaying = false };
                     }
 
-                    if (cloudPresence.IsOnline)
+                    if (existing == null ||
+                        !string.Equals(existing.Username, resolvedNick, StringComparison.Ordinal) ||
+                        !string.Equals(existing.AccountSystem, resolvedSys, StringComparison.Ordinal))
                     {
-                        // Если LAN-пакет свежий и у него есть локальный LAN IP, а у облака нет — сохраняем LAN IP
-                        var mergedIp = !string.IsNullOrWhiteSpace(cloudPresence.ServerIp)
-                            ? cloudPresence.ServerIp
-                            : (lanFresh ? existing.Presence.ServerIp : null);
-                        if (existing.Presence.IsOnline != true ||
-                            existing.Presence.IsPlaying != cloudPresence.IsPlaying ||
-                            !string.Equals(existing.Presence.ServerIp, mergedIp, StringComparison.Ordinal) ||
-                            !string.Equals(existing.Presence.GameVersion, cloudPresence.GameVersion, StringComparison.Ordinal) ||
-                            !string.Equals(existing.Presence.Loader, cloudPresence.Loader, StringComparison.Ordinal))
-                        {
-                            uiDirty = true;
-                        }
-                        cloudPresence.ServerIp = mergedIp;
-                        existing.Presence = cloudPresence;
+                        profileSavedDirty = true;
+                        uiDirty = true;
                     }
-                    else if (!lanFresh)
+                    else if (existing.Presence.IsOnline != mergedPresence.IsOnline ||
+                             existing.Presence.IsPlaying != mergedPresence.IsPlaying ||
+                             !string.Equals(existing.Presence.ServerIp, mergedPresence.ServerIp, StringComparison.Ordinal) ||
+                             !string.Equals(existing.Presence.GameVersion, mergedPresence.GameVersion, StringComparison.Ordinal) ||
+                             !string.Equals(existing.Presence.Loader, mergedPresence.Loader, StringComparison.Ordinal))
                     {
-                        if (existing.Presence.IsOnline || existing.Presence.IsPlaying || !string.IsNullOrEmpty(existing.Presence.ServerIp))
-                            uiDirty = true;
-                        existing.Presence = new FriendPresence { IsOnline = false, IsPlaying = false };
+                        uiDirty = true;
                     }
+
+                    nextFriends.Add(new FriendProfile
+                    {
+                        FriendId = fid,
+                        Username = resolvedNick,
+                        AccountSystem = resolvedSys,
+                        IsTestFriend = false,
+                        AddedAt = existing?.AddedAt ?? now,
+                        LastSeenUtc = dto.LastSeenAt > 0
+                            ? DateTimeOffset.FromUnixTimeMilliseconds(dto.LastSeenAt).UtcDateTime
+                            : existing?.LastSeenUtc,
+                        Presence = mergedPresence
+                    });
                 }
+
+                if (nextFriends.Count != _data.Friends.Count ||
+                    !nextFriends.Select(x => x.FriendId).SequenceEqual(_data.Friends.Select(x => x.FriendId), StringComparer.OrdinalIgnoreCase))
+                {
+                    profileSavedDirty = true;
+                    uiDirty = true;
+                }
+
+                _data.Friends = nextFriends;
+            }
+
+            if (res.IncomingRequests != null)
+            {
+                if (!RequestsEqual(_incomingRequests, res.IncomingRequests))
+                    uiDirty = true;
+                _incomingRequests = res.IncomingRequests;
+            }
+
+            if (res.OutgoingRequests != null)
+            {
+                if (!RequestsEqual(_outgoingRequests, res.OutgoingRequests))
+                    uiDirty = true;
+                _outgoingRequests = res.OutgoingRequests;
             }
         }
 
         if (profileSavedDirty) Save();
 
-        if (syncRes.Invites != null)
+        if (res.Invites != null)
         {
-            foreach (var inv in syncRes.Invites)
-            {
+            foreach (var inv in res.Invites)
                 AddIncomingInvite(inv);
-            }
         }
 
         if (uiDirty)
             FriendsChanged?.Invoke();
+    }
+
+    private static bool RequestsEqual(IReadOnlyList<FriendRequestItem> a, IReadOnlyList<FriendRequestItem> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (!string.Equals(a[i].FriendId, b[i].FriendId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(a[i].Username, b[i].Username, StringComparison.Ordinal) ||
+                a[i].IsOnline != b[i].IsOnline)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     public async Task<FriendInvite> SendInviteAsync(

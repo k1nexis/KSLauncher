@@ -309,7 +309,7 @@
                   <DockPanel LastChildFill="False" Margin="0,0,0,16">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                       <Border Background="{DynamicResource Accent}" Width="10" Height="10" CornerRadius="5" Margin="0,0,10,0"/>
-                      <TextBlock Text="KS Launcher v0.3.6 • Свежее обновление" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF"/>
+                      <TextBlock Text="KS Launcher v0.3.7 • Свежее обновление" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF"/>
                     </StackPanel>
                     <Border Background="#1C2923" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="8" Padding="10,4" DockPanel.Dock="Right">
                       <TextBlock Text="Что нового" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
@@ -779,7 +779,7 @@
                     <DockPanel LastChildFill="False">
                       <TextBlock Text="ОБНОВЛЕНИЕ ЛАУНЧЕРА" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                       <Border Background="#1A2D23" BorderBrush="#2F4C3B" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Версия v0.3.6" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
+                        <TextBlock Text="Версия v0.3.7" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
                       </Border>
                     </DockPanel>
                     <TextBlock x:Name="UpdateStatusText" Text="Обновляйте лаунчер в 1 клик прямо из настроек без необходимости повторно скачивать установщик." 
@@ -1011,48 +1011,126 @@
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
                   <TextBox x:Name="AddFriendInputBox" Grid.Column="0" Margin="0,0,10,0" ToolTip="Введите точный KS-12345678, реальный ник друга или вставьте код приглашения KSINV:..."/>
-                  <Button Grid.Column="1" Content="+ Добавить / Вставить код" Background="{DynamicResource Accent}" Foreground="#FFFFFF" BorderBrush="{DynamicResource Accent}" Padding="14,10" Click="AddFriend_Click"/>
+                  <Button Grid.Column="1" Content="+ Отправить запрос в друзья" Background="{DynamicResource Accent}" Foreground="#FFFFFF" BorderBrush="{DynamicResource Accent}" Padding="14,10" Click="AddFriend_Click"/>
                 </Grid>
               </Border>
 
-              <!-- Список друзей -->
+              <!-- 3 вкладки друзей: Друзья / Отправленные мне / Отправленные другому -->
               <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,12,0,0">
                 <StackPanel>
-                  <DockPanel LastChildFill="False" Margin="0,0,0,10">
-                    <TextBlock Text="Список друзей" FontSize="17" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="FriendsCountText" Text="0 друзей" Foreground="{StaticResource Muted}" FontSize="13" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+                  <DockPanel LastChildFill="False" Margin="0,0,0,12">
+                    <StackPanel Orientation="Horizontal">
+                      <Button x:Name="FriendsTabBtn" Content="Друзья (0)" Background="{DynamicResource Accent}" Foreground="#FFFFFF" BorderBrush="{DynamicResource Accent}" Padding="14,8" Margin="0,0,8,0" Click="FriendsSubTab_Click" Tag="0"/>
+                      <Button x:Name="IncomingTabBtn" Content="Отправленные мне (0)" Padding="14,8" Margin="0,0,8,0" Click="FriendsSubTab_Click" Tag="1"/>
+                      <Button x:Name="OutgoingTabBtn" Content="Отправленные другому (0)" Padding="14,8" Click="FriendsSubTab_Click" Tag="2"/>
+                    </StackPanel>
+                    <TextBlock x:Name="FriendsCountText" Text="0 друз. • 0 в сети" Foreground="{StaticResource Muted}" FontSize="13" DockPanel.Dock="Right" VerticalAlignment="Center"/>
                   </DockPanel>
-                  <ListBox x:Name="FriendsList" Background="Transparent" BorderThickness="0" MaxHeight="440">
-                    <ListBox.ItemTemplate>
-                      <DataTemplate>
-                        <Border Padding="14,12" Margin="0,0,0,6">
-                          <DockPanel LastChildFill="False">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                              <Ellipse Width="10" Height="10" Fill="{Binding StatusColor}" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                              <StackPanel>
-                                <StackPanel Orientation="Horizontal">
-                                  <TextBlock Text="{Binding Username}" FontSize="15" FontWeight="Bold"/>
-                                  <Border Background="{Binding OnlineBadgeBg}" BorderBrush="{Binding OnlineBadgeBorder}" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding OnlineBadgeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusColor}"/>
-                                  </Border>
-                                  <Border Background="#1B2A23" BorderBrush="#2E4438" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding SystemBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
-                                  </Border>
-                                  <TextBlock Text="{Binding FriendId}" FontSize="11" Foreground="{StaticResource Muted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+
+                  <!-- Вкладка 1: Принятые взаимные друзья -->
+                  <StackPanel x:Name="FriendsListPanel">
+                    <TextBlock x:Name="FriendsEmptyText" Text="Пока нет друзей. Введите ник или KS-ID выше, чтобы отправить запрос в друзья — друг появится здесь, как только примет заявку." Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,8" Visibility="Collapsed"/>
+                    <ListBox x:Name="FriendsList" Background="Transparent" BorderThickness="0" MaxHeight="440">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <Border Padding="14,12" Margin="0,0,0,6">
+                            <DockPanel LastChildFill="False">
+                              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="10" Height="10" Fill="{Binding StatusColor}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                <StackPanel>
+                                  <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Username}" FontSize="15" FontWeight="Bold"/>
+                                    <Border Background="{Binding OnlineBadgeBg}" BorderBrush="{Binding OnlineBadgeBorder}" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                      <TextBlock Text="{Binding OnlineBadgeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusColor}"/>
+                                    </Border>
+                                    <Border Background="#1B2A23" BorderBrush="#2E4438" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                      <TextBlock Text="{Binding SystemBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding FriendId}" FontSize="11" Foreground="{StaticResource Muted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                  </StackPanel>
+                                  <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{Binding StatusColor}" Margin="0,3,0,0"/>
                                 </StackPanel>
-                                <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{Binding StatusColor}" Margin="0,3,0,0"/>
                               </StackPanel>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                              <Button Content="▶ Зайти к другу" Background="{DynamicResource Accent}" Foreground="#FFFFFF" BorderBrush="{DynamicResource Accent}" Padding="12,8" Margin="0,0,8,0" Tag="{Binding}" Click="JoinFriend_Click"/>
-                              <Button Content="✉ Позвать" Padding="10,8" Margin="0,0,8,0" Tag="{Binding}" Click="InviteFriend_Click"/>
-                              <Button Content="✕" Padding="10,8" Tag="{Binding}" Click="RemoveFriend_Click" ToolTip="Удалить из друзей"/>
-                            </StackPanel>
-                          </DockPanel>
-                        </Border>
-                      </DataTemplate>
-                    </ListBox.ItemTemplate>
-                  </ListBox>
+                              <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <Button Content="▶ Зайти к другу" Background="{DynamicResource Accent}" Foreground="#FFFFFF" BorderBrush="{DynamicResource Accent}" Padding="12,8" Margin="0,0,8,0" Tag="{Binding}" Click="JoinFriend_Click"/>
+                                <Button Content="✉ Позвать" Padding="10,8" Margin="0,0,8,0" Tag="{Binding}" Click="InviteFriend_Click"/>
+                                <Button Content="✕" Padding="10,8" Tag="{Binding}" Click="RemoveFriend_Click" ToolTip="Удалить из друзей у обоих"/>
+                              </StackPanel>
+                            </DockPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </StackPanel>
+
+                  <!-- Вкладка 2: Входящие запросы (Отправленные мне) -->
+                  <StackPanel x:Name="IncomingRequestsPanel" Visibility="Collapsed">
+                    <TextBlock x:Name="IncomingEmptyText" Text="Нет входящих запросов в друзья." Foreground="{StaticResource Muted}" FontSize="13" Margin="0,4,0,8" Visibility="Collapsed"/>
+                    <ListBox x:Name="IncomingRequestsList" Background="Transparent" BorderThickness="0" MaxHeight="440">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <Border Padding="14,12" Margin="0,0,0,6">
+                            <DockPanel LastChildFill="False">
+                              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="10" Height="10" Fill="{Binding StatusColor}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                <StackPanel>
+                                  <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Username}" FontSize="15" FontWeight="Bold"/>
+                                    <Border Background="{Binding OnlineBadgeBg}" BorderBrush="{Binding OnlineBadgeBorder}" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                      <TextBlock Text="{Binding OnlineBadgeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusColor}"/>
+                                    </Border>
+                                    <Border Background="#1B2A23" BorderBrush="#2E4438" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                      <TextBlock Text="{Binding SystemBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding FriendId}" FontSize="11" Foreground="{StaticResource Muted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                  </StackPanel>
+                                  <TextBlock Text="Хочет добавить вас в друзья" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                              </StackPanel>
+                              <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <Button Content="✓ Принять" Background="{DynamicResource Accent}" Foreground="#FFFFFF" BorderBrush="{DynamicResource Accent}" Padding="12,8" Margin="0,0,8,0" Tag="{Binding}" Click="AcceptFriendRequest_Click"/>
+                                <Button Content="✕ Отклонить" Padding="10,8" Tag="{Binding}" Click="DeclineFriendRequest_Click"/>
+                              </StackPanel>
+                            </DockPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </StackPanel>
+
+                  <!-- Вкладка 3: Исходящие запросы (Отправленные другому) -->
+                  <StackPanel x:Name="OutgoingRequestsPanel" Visibility="Collapsed">
+                    <TextBlock x:Name="OutgoingEmptyText" Text="Нет отправленных запросов в друзья." Foreground="{StaticResource Muted}" FontSize="13" Margin="0,4,0,8" Visibility="Collapsed"/>
+                    <ListBox x:Name="OutgoingRequestsList" Background="Transparent" BorderThickness="0" MaxHeight="440">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <Border Padding="14,12" Margin="0,0,0,6">
+                            <DockPanel LastChildFill="False">
+                              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="10" Height="10" Fill="{Binding StatusColor}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                <StackPanel>
+                                  <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Username}" FontSize="15" FontWeight="Bold"/>
+                                    <Border Background="{Binding OnlineBadgeBg}" BorderBrush="{Binding OnlineBadgeBorder}" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                      <TextBlock Text="{Binding OnlineBadgeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusColor}"/>
+                                    </Border>
+                                    <Border Background="#1B2A23" BorderBrush="#2E4438" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                      <TextBlock Text="{Binding SystemBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding FriendId}" FontSize="11" Foreground="{StaticResource Muted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                  </StackPanel>
+                                  <TextBlock Text="Ожидает подтверждения от игрока..." FontSize="12" Foreground="{StaticResource Muted}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                              </StackPanel>
+                              <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <Button Content="✕ Отменить запрос" Padding="10,8" Tag="{Binding}" Click="CancelOutgoingRequest_Click"/>
+                              </StackPanel>
+                            </DockPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </StackPanel>
                 </StackPanel>
               </Border>
             </StackPanel>

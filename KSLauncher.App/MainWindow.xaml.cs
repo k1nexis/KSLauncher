@@ -75,7 +75,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.3.6";
+    private const string CurrentVersion = "0.3.7";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -202,7 +202,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.6");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.3.7");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -1596,7 +1596,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.6");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.3.7");
 
             foreach (var jar in jars)
             {
@@ -3034,6 +3034,41 @@ del ""%~f0"" >nul 2>&1
         return (username, system, presence);
     }
 
+    private int _friendsSubTabIndex;
+
+    private void SetFriendsSubTab(int tabIndex)
+    {
+        _friendsSubTabIndex = tabIndex;
+        if (FriendsListPanel != null) FriendsListPanel.Visibility = tabIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (IncomingRequestsPanel != null) IncomingRequestsPanel.Visibility = tabIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (OutgoingRequestsPanel != null) OutgoingRequestsPanel.Visibility = tabIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+
+        var buttons = new[] { FriendsTabBtn, IncomingTabBtn, OutgoingTabBtn };
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            var btn = buttons[i];
+            if (btn == null) continue;
+            if (i == tabIndex)
+            {
+                btn.SetResourceReference(BackgroundProperty, "Accent");
+                btn.SetResourceReference(BorderBrushProperty, "Accent");
+                btn.Foreground = Brushes.White;
+            }
+            else
+            {
+                btn.ClearValue(BackgroundProperty);
+                btn.ClearValue(BorderBrushProperty);
+                btn.ClearValue(ForegroundProperty);
+            }
+        }
+    }
+
+    private void FriendsSubTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && int.TryParse(fe.Tag?.ToString(), out var idx))
+            SetFriendsSubTab(idx);
+    }
+
     private void RefreshFriendsUi()
     {
         if (MyFriendCodeText == null || FriendsList == null) return;
@@ -3058,10 +3093,36 @@ del ""%~f0"" >nul 2>&1
             .ThenByDescending(f => f.AddedAt)
             .ToList();
         var onlineCount = sortedFriends.Count(f => f.Presence.IsOnline);
+        var incoming = _friends.IncomingRequests;
+        var outgoing = _friends.OutgoingRequests;
 
         FriendsList.ItemsSource = null;
         FriendsList.ItemsSource = sortedFriends;
+        if (FriendsEmptyText != null) FriendsEmptyText.Visibility = sortedFriends.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (IncomingRequestsList != null)
+        {
+            IncomingRequestsList.ItemsSource = null;
+            IncomingRequestsList.ItemsSource = incoming;
+        }
+        if (IncomingEmptyText != null) IncomingEmptyText.Visibility = incoming.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (OutgoingRequestsList != null)
+        {
+            OutgoingRequestsList.ItemsSource = null;
+            OutgoingRequestsList.ItemsSource = outgoing;
+        }
+        if (OutgoingEmptyText != null) OutgoingEmptyText.Visibility = outgoing.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (FriendsTabBtn != null) FriendsTabBtn.Content = $"Друзья ({sortedFriends.Count})";
+        if (IncomingTabBtn != null) IncomingTabBtn.Content = $"Отправленные мне ({incoming.Count})";
+        if (OutgoingTabBtn != null) OutgoingTabBtn.Content = $"Отправленные другому ({outgoing.Count})";
+
         FriendsCountText.Text = $"{sortedFriends.Count} друз. • {onlineCount} в сети";
+        if (NavFriendsButton != null)
+            NavFriendsButton.Content = incoming.Count > 0 ? $"👥    Друзья ({incoming.Count})" : "👥    Друзья";
+
+        SetFriendsSubTab(_friendsSubTabIndex);
 
         var invites = _friends.PendingInvites;
         InvitesList.ItemsSource = null;
@@ -3097,23 +3158,73 @@ del ""%~f0"" >nul 2>&1
                 return;
             }
 
-            StatusText.Text = "Поиск друга в сети KS Friends...";
-            var friend = await _friends.AddFriendAsync(input, _elyWorkerUrl);
+            StatusText.Text = "Отправка запроса в друзья...";
+            var res = await _friends.SendFriendRequestAsync(input, _elyWorkerUrl);
             AddFriendInputBox.Clear();
+            SetFriendsSubTab(res.AutoAccepted ? 0 : 2);
             RefreshFriendsUi();
-            var onlineTxt = friend.Presence.IsOnline ? "в сети" : "не в сети";
-            StatusText.Text = $"Друг {friend.Username} ({friend.FriendId}) добавлен — сейчас {onlineTxt}.";
+            StatusText.Text = res.AutoAccepted
+                ? $"Заявка взаимна! {res.TargetUsername} ({res.TargetFriendId}) теперь у вас в друзьях."
+                : $"Запрос в друзья отправлен игроку {res.TargetUsername} ({res.TargetFriendId})!";
         }
         catch (Exception ex)
         {
-            ConfirmDialog.ShowError(this, "Не удалось добавить друга", ex.Message);
+            ConfirmDialog.ShowError(this, "Не удалось отправить запрос", ex.Message);
         }
     }
 
-    private void RemoveFriend_Click(object sender, RoutedEventArgs e)
+    private async void AcceptFriendRequest_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not FriendRequestItem req) return;
+        try
+        {
+            await _friends.RespondFriendRequestAsync(req.FriendId, accept: true, _elyWorkerUrl);
+            SetFriendsSubTab(0);
+            RefreshFriendsUi();
+            StatusText.Text = $"{req.Username} ({req.FriendId}) добавлен в друзья для вас обоих!";
+        }
+        catch (Exception ex)
+        {
+            ConfirmDialog.ShowError(this, "Ошибка принятия заявки", ex.Message);
+        }
+    }
+
+    private async void DeclineFriendRequest_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not FriendRequestItem req) return;
+        try
+        {
+            await _friends.RespondFriendRequestAsync(req.FriendId, accept: false, _elyWorkerUrl);
+            RefreshFriendsUi();
+            StatusText.Text = $"Заявка от {req.Username} отклонена.";
+        }
+        catch (Exception ex)
+        {
+            ConfirmDialog.ShowError(this, "Ошибка", ex.Message);
+        }
+    }
+
+    private async void CancelOutgoingRequest_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not FriendRequestItem req) return;
+        try
+        {
+            await _friends.CancelOutgoingRequestAsync(req.FriendId, _elyWorkerUrl);
+            RefreshFriendsUi();
+            StatusText.Text = $"Исходящий запрос для {req.Username} отменён.";
+        }
+        catch (Exception ex)
+        {
+            ConfirmDialog.ShowError(this, "Ошибка", ex.Message);
+        }
+    }
+
+    private async void RemoveFriend_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not FriendProfile friend) return;
-        _friends.RemoveFriend(friend.FriendId);
+        await _friends.RemoveFriendAsync(friend.FriendId, _elyWorkerUrl);
+        RefreshFriendsUi();
+        StatusText.Text = $"Друг {friend.Username} удалён.";
     }
 
     private async void InviteFriend_Click(object sender, RoutedEventArgs e)
