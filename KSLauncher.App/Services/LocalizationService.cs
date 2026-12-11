@@ -143,6 +143,8 @@ public static class LocalizationService
         ["▶   Играть"] = "▶   Play",
         ["⌘   Моды"] = "⌘   Mods",
         ["🔄   Обновить все моды"] = "🔄   Update All Mods",
+        ["🛡   Проверить файлы"] = "🛡   Check Files",
+        ["Проверить целостность файлов, библиотек (OpenAL и др.) и скачать недостающие"] = "Verify integrity of files, libraries (OpenAL, etc.) and download missing ones",
         ["🔧   Починить сборку"] = "🔧   Repair Build",
         ["📁   Папка"] = "📁   Folder",
 

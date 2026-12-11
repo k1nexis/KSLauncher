@@ -76,7 +76,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.4.0";
+    private const string CurrentVersion = "0.4.1";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -203,7 +203,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.0");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.1");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -1117,6 +1117,20 @@ public partial class MainWindow : Window
         await LaunchGameCoreAsync(instance.Version, instance.Loader, instance.FolderPath, null, 25565);
     }
 
+    private void CheckInstanceIntegrity_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not GameInstanceInfo instance) return;
+        var dlg = new IntegrityCheckDialog(_minecraft, instance, _gameLanguage) { Owner = this };
+        dlg.ShowDialog();
+        if (dlg.AnyDownloaded)
+        {
+            LoadLibraryInstances();
+            StatusText.Text = LocalizationService.T(_gameLanguage,
+                $"Файлы сборки «{instance.Name}» проверены и восстановлены.",
+                $"Build «{instance.Name}» files verified and restored.");
+        }
+    }
+
     private async void RepairInstance_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not GameInstanceInfo instance) return;
@@ -1670,7 +1684,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.1");
 
             foreach (var jar in jars)
             {
@@ -2101,9 +2115,11 @@ del ""%~f0"" >nul 2>&1
                     AdaptThemeColorsFromImage(bitmap);
                 }
             }
-            else if (ImageBackground.Source is BitmapSource existingBitmap)
+            else
             {
-                AdaptThemeColorsFromImage(existingBitmap);
+                ImageBackground.Source = null;
+                ImageBackground.Visibility = Visibility.Collapsed;
+                _ = AdaptThemeColorsFromVideoAsync(path);
             }
             BackgroundStatusText.Text = $"{Path.GetFileName(path)} (Видео + адаптированные цвета)";
         }
@@ -2187,7 +2203,7 @@ del ""%~f0"" >nul 2>&1
                 }
             }
 
-            // Находим главный преобладающий цвет 1
+            // Находим главный преобладающий цвет 1 (если кадр почти серый/тёмный — считаем средний оттенок всех нечёрных пикселей)
             int bestBin1 = -1;
             double maxScore1 = -1;
             for (int i = 0; i < numBins; i++)
@@ -2199,11 +2215,34 @@ del ""%~f0"" >nul 2>&1
                 }
             }
 
-            if (bestBin1 < 0 || maxScore1 <= 0) return;
-
-            double avgH1 = binSumH[bestBin1] / binScores[bestBin1];
-            double avgS1 = Math.Clamp((binSumS[bestBin1] / binScores[bestBin1]) * 1.15, 0.70, 0.98);
-            double avgV1 = Math.Clamp((binSumV[bestBin1] / binScores[bestBin1]) * 1.15, 0.75, 0.98);
+            double avgH1, avgS1, avgV1;
+            if (bestBin1 < 0 || maxScore1 <= 0)
+            {
+                double sumR = 0, sumG = 0, sumB = 0;
+                int cnt = 0;
+                for (int y = 0; y < height; y += stepY)
+                for (int x = 0; x < width; x += stepX)
+                {
+                    int index = (y * stride) + (x * 4);
+                    byte b = pixels[index], g = pixels[index + 1], r = pixels[index + 2];
+                    if (r + g + b < 24) continue;
+                    sumR += r; sumG += g; sumB += b; cnt++;
+                }
+                if (cnt == 0) return;
+                var avgCol = Color.FromRgb((byte)(sumR / cnt), (byte)(sumG / cnt), (byte)(sumB / cnt));
+                var (fh, fs, fv) = ColorToHsv(avgCol);
+                avgH1 = fh;
+                avgS1 = Math.Max(fs, 0.45);
+                avgV1 = Math.Clamp(Math.Max(fv, 0.72), 0.72, 0.96);
+                bestBin1 = 0;
+                maxScore1 = 0;
+            }
+            else
+            {
+                avgH1 = binSumH[bestBin1] / binScores[bestBin1];
+                avgS1 = Math.Clamp((binSumS[bestBin1] / binScores[bestBin1]) * 1.15, 0.70, 0.98);
+                avgV1 = Math.Clamp((binSumV[bestBin1] / binScores[bestBin1]) * 1.15, 0.75, 0.98);
+            }
             Color primaryColor = HsvToColor(avgH1, avgS1, avgV1);
 
             // Находим второй выразительный цвет 2 (на расстоянии не менее 35 градусов)
@@ -2784,19 +2823,180 @@ del ""%~f0"" >nul 2>&1
         }
     }
 
-    private void ReextractColors_Click(object sender, RoutedEventArgs e)
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, PreserveSig = false)]
+    private static extern void SHCreateItemFromParsingName(
+        string pszPath,
+        IntPtr pbc,
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPStruct)] Guid riid,
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Interface)] out IShellItemImageFactory ppv);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct ShellSize
+    {
+        public int cx;
+        public int cy;
+    }
+
+    [System.Runtime.InteropServices.ComImport]
+    [System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    [System.Runtime.InteropServices.Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b")]
+    private interface IShellItemImageFactory
+    {
+        [System.Runtime.InteropServices.PreserveSig]
+        int GetImage(ShellSize size, int flags, out IntPtr phbm);
+    }
+
+    public static BitmapSource? ExtractShellThumbnail(string filePath, int width = 320, int height = 180)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath)) return null;
+        IntPtr hBitmap = IntPtr.Zero;
+        try
+        {
+            var iid = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b");
+            SHCreateItemFromParsingName(Path.GetFullPath(filePath), IntPtr.Zero, iid, out var factory);
+            // SIIGBF_RESIZETOFIT (0) | SIIGBF_BIGGERSIZEOK (1) | SIIGBF_THUMBNAILONLY (8)
+            int hr = factory.GetImage(new ShellSize { cx = width, cy = height }, 0x01 | 0x08, out hBitmap);
+            if (hr != 0 || hBitmap == IntPtr.Zero)
+            {
+                hr = factory.GetImage(new ShellSize { cx = width, cy = height }, 0x01, out hBitmap);
+            }
+            if (hr != 0 || hBitmap == IntPtr.Zero) return null;
+
+            var bmp = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(
+                hBitmap,
+                IntPtr.Zero,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromEmptyOptions());
+            bmp.Freeze();
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap);
+        }
+    }
+
+    private static bool IsNonBlankBitmap(BitmapSource? bitmap)
+    {
+        if (bitmap == null || bitmap.PixelWidth <= 0 || bitmap.PixelHeight <= 0) return false;
+        try
+        {
+            var formatted = new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);
+            int w = formatted.PixelWidth, h = formatted.PixelHeight;
+            int stride = w * 4;
+            var pixels = new byte[stride * h];
+            formatted.CopyPixels(pixels, stride, 0);
+            int stepX = Math.Max(1, w / 25), stepY = Math.Max(1, h / 25);
+            for (int y = 0; y < h; y += stepY)
+            for (int x = 0; x < w; x += stepX)
+            {
+                int i = y * stride + x * 4;
+                if (pixels[i + 3] > 20 && (pixels[i] > 18 || pixels[i + 1] > 18 || pixels[i + 2] > 18))
+                    return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private BitmapSource? TryCaptureLiveVideoFrame()
+    {
+        try
+        {
+            if (VideoBackground == null || VideoBackground.Visibility != Visibility.Visible ||
+                VideoBackground.NaturalVideoWidth <= 0 || VideoBackground.NaturalVideoHeight <= 0)
+                return null;
+
+            int w = Math.Min(320, VideoBackground.NaturalVideoWidth);
+            int h = Math.Min(180, VideoBackground.NaturalVideoHeight);
+            if (w <= 0 || h <= 0) return null;
+
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawRectangle(new VisualBrush(VideoBackground), null, new Rect(0, 0, w, h));
+            }
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            rtb.Freeze();
+            return IsNonBlankBitmap(rtb) ? rtb : null;
+        }
+        catch { return null; }
+    }
+
+    private async Task<BitmapSource?> TryExtractVideoBitmapAsync(string videoPath)
+    {
+        var live = TryCaptureLiveVideoFrame();
+        if (live != null) return live;
+
+        var thumb = await Task.Run(() =>
+        {
+            BitmapSource? result = null;
+            var sta = new Thread(() => { result = ExtractShellThumbnail(videoPath); });
+            sta.SetApartmentState(ApartmentState.STA);
+            sta.Start();
+            sta.Join(4000);
+            return result;
+        });
+        if (IsNonBlankBitmap(thumb)) return thumb;
+
+        var companion = Path.ChangeExtension(videoPath, ".jpg");
+        if (!File.Exists(companion)) companion = Path.ChangeExtension(videoPath, ".png");
+        if (File.Exists(companion)) return LoadBitmapSafely(companion);
+
+        return thumb;
+    }
+
+    private async Task AdaptThemeColorsFromVideoAsync(string videoPath)
+    {
+        var bmp = await TryExtractVideoBitmapAsync(videoPath);
+        if (bmp == null && string.Equals(_backgroundPath, videoPath, StringComparison.OrdinalIgnoreCase))
+        {
+            await Task.Delay(500);
+            bmp = await TryExtractVideoBitmapAsync(videoPath);
+        }
+        if (bmp != null && string.Equals(_backgroundPath, videoPath, StringComparison.OrdinalIgnoreCase))
+            AdaptThemeColorsFromImage(bmp);
+    }
+
+    private async void ReextractColors_Click(object sender, RoutedEventArgs e)
     {
         if (!string.IsNullOrWhiteSpace(_backgroundPath) && File.Exists(_backgroundPath))
         {
-            var bmp = LoadBitmapSafely(_backgroundPath);
+            BitmapSource? bmp = null;
+            var ext = Path.GetExtension(_backgroundPath);
+            if (ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) || VideoBackground.Visibility == Visibility.Visible)
+            {
+                bmp = await TryExtractVideoBitmapAsync(_backgroundPath);
+            }
+            else
+            {
+                bmp = LoadBitmapSafely(_backgroundPath);
+            }
+
             if (bmp != null)
             {
                 AdaptThemeColorsFromImage(bmp);
-                ConfirmDialog.ShowSuccess(this, "Цвета адаптированы", $"Палитра лаунчера обновлена под цвета фона:\nЦвет 1: {_accentColor}\nЦвет 2: {_secondaryAccentColor}");
+                ConfirmDialog.ShowSuccess(this,
+                    LocalizationService.T(_gameLanguage, "Цвета адаптированы", "Colors Adapted"),
+                    LocalizationService.T(_gameLanguage,
+                        $"Палитра лаунчера обновлена под цвета фона:\nЦвет 1: {_accentColor}\nЦвет 2: {_secondaryAccentColor}",
+                        $"Launcher palette adapted from background:\nColor 1: {_accentColor}\nColor 2: {_secondaryAccentColor}"));
                 return;
             }
         }
-        ConfirmDialog.ShowInfo(this, "Автоопределение цветов", "Сначала выберите изображение для фона, чтобы лаунчер определил его главные цвета.");
+        ConfirmDialog.ShowInfo(this,
+            LocalizationService.T(_gameLanguage, "Автоопределение цветов", "Auto Color Detection"),
+            LocalizationService.T(_gameLanguage,
+                "Сначала выберите изображение или MP4-видео для фона, чтобы лаунчер определил его главные цвета.",
+                "First select an image or MP4 video background so the launcher can detect its dominant colors."));
     }
 
     private async void ColorWheel_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

@@ -311,7 +311,7 @@
                   <DockPanel LastChildFill="False" Margin="0,0,0,16">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                       <Border Background="{DynamicResource Accent}" Width="10" Height="10" CornerRadius="5" Margin="0,0,10,0"/>
-                      <TextBlock Text="KS Launcher v0.4.0 • Свежее обновление" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF"/>
+                      <TextBlock Text="KS Launcher v0.4.1 • Свежее обновление" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF"/>
                     </StackPanel>
                     <Border Background="#1C2923" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="8" Padding="10,4" DockPanel.Dock="Right">
                       <TextBlock Text="Что нового" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
@@ -482,6 +482,7 @@
                           <Button Content="▶   Играть" Background="{DynamicResource Accent}" Foreground="#101512" BorderBrush="{DynamicResource Accent}" Padding="14,9" Margin="0,0,8,0" Click="LaunchLibraryInstance_Click"/>
                           <Button Content="⌘   Моды" Padding="12,9" Margin="0,0,8,0" ToolTip="Добавить моды прямо в эту сборку" Click="OpenInstanceMods_Click"/>
                           <Button Content="🔄   Обновить все моды" Padding="12,9" Margin="0,0,8,0" ToolTip="Проверить и обновить все моды сборки через Modrinth" Click="UpdateAllMods_Click"/>
+                          <Button Content="🛡   Проверить файлы" Padding="12,9" Margin="0,0,8,0" ToolTip="Проверить целостность файлов, библиотек (OpenAL и др.) и скачать недостающие" Click="CheckInstanceIntegrity_Click"/>
                           <Button Content="🔧   Починить сборку" Background="#1C2A22" BorderBrush="#3B5746" Foreground="{DynamicResource Accent}" Padding="14,9" Margin="0,0,8,0" ToolTip="Проанализировать логи, удалить конфликты модов и восстановить сборку" Click="RepairInstance_Click"/>
                           <Button Content="📁   Папка" Padding="12,9" Margin="0,0,8,0" ToolTip="Открыть папку инстанса в проводнике" Click="OpenInstanceFolder_Click"/>
                           <Button Content="🗑" Padding="10,9" Background="#281717" BorderBrush="#552222" Foreground="#FF8A8A" ToolTip="Удалить сборку" Click="DeleteInstance_Click"/>
@@ -794,7 +795,7 @@
                     <DockPanel LastChildFill="False">
                       <TextBlock Text="ОБНОВЛЕНИЕ ЛАУНЧЕРА" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                       <Border Background="#1A2D23" BorderBrush="#2F4C3B" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Версия v0.4.0" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
+                        <TextBlock Text="Версия v0.4.1" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
                       </Border>
                     </DockPanel>
                     <TextBlock x:Name="UpdateStatusText" Text="Обновляйте лаунчер в 1 клик прямо из настроек без необходимости повторно скачивать установщик." 

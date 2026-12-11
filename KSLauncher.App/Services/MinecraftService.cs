@@ -1,6 +1,8 @@
 extern alias CmlForge;
 using CmlLib.Core;
 using CmlLib.Core.Auth;
+using CmlLib.Core.Files;
+using CmlLib.Core.Version;
 using CmlLib.Core.ProcessBuilder;
 using CmlLib.Core.ModLoaders.FabricMC;
 using CmlLib.Core.ModLoaders.QuiltMC;
@@ -19,6 +21,30 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace KSLauncher.App.Services;
+
+public sealed record IntegrityIssue(
+    string Category,
+    string FileName,
+    string RelativePath,
+    string FullPath,
+    string Reason,
+    string? Url,
+    string? ExpectedHash,
+    long ExpectedSize,
+    bool IsNativeExtract = false
+);
+
+public sealed record IntegrityReport(
+    string InstanceName,
+    string Version,
+    string Loader,
+    string LaunchVersionId,
+    string GameRoot,
+    int TotalChecked,
+    List<IntegrityIssue> Issues,
+    IVersion? ParsedVersion,
+    List<GameFile> AllFiles
+);
 
 public sealed class MinecraftService
 {
@@ -280,7 +306,7 @@ public sealed class MinecraftService
             MaximumRamMb = ramMb,
             MinimumRamMb = Math.Min(1024, ramMb),
             GameLauncherName = "KSLauncher",
-            GameLauncherVersion = "0.4.0",
+            GameLauncherVersion = "0.4.1",
             ExtraJvmArguments = jvmArguments,
             ServerIp = string.IsNullOrWhiteSpace(serverIp) ? null : serverIp.Trim(),
             ServerPort = serverPort > 0 ? serverPort : 25565
@@ -1129,7 +1155,7 @@ public sealed class MinecraftService
             var slug = KnownModrinthSlugs.TryGetValue(modId, out var mapped) ? mapped : modId.Replace('_', '-');
 
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.1");
 
             // Сначала пробуем прямой проект по slug
             var directUrl = $"https://api.modrinth.com/v2/project/{Uri.EscapeDataString(slug)}";
@@ -1290,5 +1316,351 @@ public sealed class MinecraftService
                 }
             }
         }
+    }
+
+    public async Task<IntegrityReport> CheckIntegrityAsync(
+        string instanceRoot,
+        string instanceName,
+        string version,
+        string loader,
+        Action<string>? onProgress = null,
+        CancellationToken ct = default)
+    {
+        onProgress?.Invoke($"Подготовка проверки {version} ({loader})...");
+        Directory.CreateDirectory(instanceRoot);
+        var path = CreateMinecraftPath(instanceRoot);
+        var gameRoot = path.BasePath;
+        var launcher = new MinecraftLauncher(MinecraftLauncherParameters.CreateDefault(path));
+
+        onProgress?.Invoke("Проверка метаданных версии и загрузчика...");
+        var launchVersionId = await ResolveOrInstallVersionIdAsync(version, loader, path, launcher);
+
+        var iVersion = await launcher.GetVersionAsync(launchVersionId, ct);
+        onProgress?.Invoke("Сбор списка библиотек, нативов (OpenAL) и ресурсов...");
+        var files = (await launcher.ExtractFiles(iVersion, ct))
+            .Where(f => !string.IsNullOrWhiteSpace(f.Path))
+            .GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+
+        var issues = new System.Collections.Concurrent.ConcurrentBag<IntegrityIssue>();
+        int total = files.Count;
+        int checkedCount = 0;
+
+        await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, (file, token) =>
+        {
+            var cur = Interlocked.Increment(ref checkedCount);
+            if (cur == 1 || cur % 150 == 0 || cur == total)
+                onProgress?.Invoke($"Проверка целостности файлов ({cur}/{total})...");
+
+            var category = ClassifyGameFile(file, path);
+            var fileName = !string.IsNullOrWhiteSpace(file.Name) ? file.Name : Path.GetFileName(file.Path);
+            var relPath = TryMakeRelative(gameRoot, file.Path);
+
+            if (!File.Exists(file.Path))
+            {
+                issues.Add(new IntegrityIssue(category, fileName, relPath, file.Path, "Отсутствует", file.Url, file.Hash, file.Size));
+                return ValueTask.CompletedTask;
+            }
+
+            try
+            {
+                var fi = new FileInfo(file.Path);
+                if (fi.Length == 0 || (file.Size > 0 && fi.Length != file.Size))
+                {
+                    issues.Add(new IntegrityIssue(category, fileName, relPath, file.Path,
+                        fi.Length == 0 ? "Пустой файл (0 Б)" : $"Неверный размер ({fi.Length} / {file.Size} Б)",
+                        file.Url, file.Hash, file.Size));
+                    return ValueTask.CompletedTask;
+                }
+
+                // Для библиотек, нативов (OpenAL и др.) и client.jar проверяем точный SHA-1 хэш
+                bool verifyHash = !string.IsNullOrWhiteSpace(file.Hash) &&
+                    (category.Contains("Библиотека", StringComparison.Ordinal) ||
+                     category.Contains("OpenAL", StringComparison.Ordinal) ||
+                     category.Contains("Клиент", StringComparison.Ordinal) ||
+                     fi.Length <= 2 * 1024 * 1024);
+                if (verifyHash)
+                {
+                    using var fs = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    var actualHash = Convert.ToHexString(SHA1.HashData(fs));
+                    if (!actualHash.Equals(file.Hash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        issues.Add(new IntegrityIssue(category, fileName, relPath, file.Path,
+                            "Повреждён (ошибка SHA-1)", file.Url, file.Hash, file.Size));
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                issues.Add(new IntegrityIssue(category, fileName, relPath, file.Path, $"Нечитаемый файл: {ex.Message}", file.Url, file.Hash, file.Size));
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        var orderedIssues = issues
+            .OrderByDescending(i => i.FileName.Contains("openal", StringComparison.OrdinalIgnoreCase) || i.RelativePath.Contains("openal", StringComparison.OrdinalIgnoreCase))
+            .ThenBy(i => i.Category)
+            .ThenBy(i => i.FileName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // Проверяем распакованные нативные библиотеки OpenAL в папке natives этой версии
+        bool usesOpenAl = files.Any(f =>
+            (f.Name?.Contains("openal", StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (f.Path?.Contains("openal", StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (f.Path?.Contains("lwjgl-platform", StringComparison.OrdinalIgnoreCase) ?? false));
+        if (usesOpenAl)
+        {
+            var nativeDir = path.GetNativePath(launchVersionId);
+            bool hasExtractedOpenAl = Directory.Exists(nativeDir) &&
+                Directory.EnumerateFiles(nativeDir, "*OpenAL*.dll", SearchOption.AllDirectories).Any();
+            bool openAlJarBroken = orderedIssues.Any(i =>
+                i.FileName.Contains("openal", StringComparison.OrdinalIgnoreCase) ||
+                i.RelativePath.Contains("openal", StringComparison.OrdinalIgnoreCase));
+            if (!hasExtractedOpenAl && !openAlJarBroken)
+            {
+                orderedIssues.Insert(0, new IntegrityIssue(
+                    "Нативы / OpenAL",
+                    "OpenAL64.dll / OpenAL.dll",
+                    TryMakeRelative(gameRoot, nativeDir),
+                    nativeDir,
+                    "Не распакована нативная библиотека OpenAL",
+                    null, null, 0, IsNativeExtract: true));
+            }
+        }
+
+        return new IntegrityReport(instanceName, version, loader, launchVersionId, gameRoot, total, orderedIssues, iVersion, files);
+    }
+
+    public async Task<(int FixedCount, List<string> FailedFiles)> DownloadMissingFilesAsync(
+        IntegrityReport report,
+        string instanceRoot,
+        Action<string, double>? onProgress = null,
+        CancellationToken ct = default)
+    {
+        var path = CreateMinecraftPath(instanceRoot);
+        var launcher = new MinecraftLauncher(MinecraftLauncherParameters.CreateDefault(path));
+
+        var toDownload = report.Issues.Where(i => !i.IsNativeExtract && !string.IsNullOrWhiteSpace(i.Url)).ToList();
+        int total = toDownload.Count;
+        int done = 0;
+        int fixedCount = 0;
+        var failed = new System.Collections.Concurrent.ConcurrentBag<string>();
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.1");
+
+        await Parallel.ForEachAsync(toDownload, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (issue, token) =>
+        {
+            var idx = Interlocked.Increment(ref done);
+            var pct = total > 0 ? (double)idx / total * 95.0 : 95.0;
+            onProgress?.Invoke($"Скачивание ({idx}/{total}): {issue.FileName}", pct);
+
+            var ok = await DownloadWithMirrorsAsync(http, issue, token);
+            if (ok)
+                Interlocked.Increment(ref fixedCount);
+            else
+                failed.Add($"{issue.FileName} ({issue.RelativePath})");
+        });
+
+        // Извлекаем нативные библиотеки (включая OpenAL64.dll / OpenAL32.dll) из скачанных JAR
+        onProgress?.Invoke("Распаковка нативных библиотек (OpenAL и др.)...", 97);
+        if (report.ParsedVersion != null)
+        {
+            try
+            {
+                launcher.NativeLibraryExtractor.Extract(path, report.ParsedVersion, launcher.RulesContext);
+            }
+            catch { }
+
+            // Дополнительная прямая распаковка OpenAL DLL на случай, если стандартный extractor пропустил архив
+            EnsureOpenAlNativesExtracted(path, report.LaunchVersionId, report.AllFiles, ref fixedCount);
+        }
+
+        onProgress?.Invoke("Готово!", 100);
+        return (fixedCount, failed.ToList());
+    }
+
+    private static async Task<bool> DownloadWithMirrorsAsync(HttpClient http, IntegrityIssue issue, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(issue.Url)) return false;
+        var parentDir = Path.GetDirectoryName(issue.FullPath);
+        if (!string.IsNullOrEmpty(parentDir))
+            Directory.CreateDirectory(parentDir);
+
+        var tempPath = issue.FullPath + $".{Guid.NewGuid():N}.tmp";
+        try
+        {
+            if (File.Exists(issue.FullPath))
+            {
+                try { File.Delete(issue.FullPath); } catch { }
+            }
+
+            foreach (var mirrorUrl in BuildMirrorUrls(issue.Url))
+            {
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    try
+                    {
+                        using var resp = await http.GetAsync(mirrorUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+                        if (!resp.IsSuccessStatusCode) continue;
+
+                        await using (var src = await resp.Content.ReadAsStreamAsync(ct))
+                        await using (var dst = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                        {
+                            await src.CopyToAsync(dst, ct);
+                        }
+
+                        var fi = new FileInfo(tempPath);
+                        if (fi.Length == 0 || (issue.ExpectedSize > 0 && fi.Length != issue.ExpectedSize))
+                            continue;
+
+                        if (!string.IsNullOrWhiteSpace(issue.ExpectedHash))
+                        {
+                            await using var fs = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                            var actual = Convert.ToHexString(SHA1.HashData(fs));
+                            if (!actual.Equals(issue.ExpectedHash, StringComparison.OrdinalIgnoreCase))
+                                continue;
+                        }
+
+                        File.Move(tempPath, issue.FullPath, overwrite: true);
+                        return true;
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch
+                    {
+                        await Task.Delay(350, ct);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                try { File.Delete(tempPath); } catch { }
+            }
+        }
+
+        return false;
+    }
+
+    public static IReadOnlyList<string> BuildMirrorUrls(string primaryUrl)
+    {
+        var urls = new List<string> { primaryUrl };
+        if (primaryUrl.StartsWith("https://libraries.minecraft.net/", StringComparison.OrdinalIgnoreCase))
+        {
+            var rel = primaryUrl["https://libraries.minecraft.net/".Length..];
+            urls.Add($"https://repo1.maven.org/maven2/{rel}");
+            urls.Add($"https://bmclapi2.bangbang93.com/maven/{rel}");
+            urls.Add($"https://maven.fabricmc.net/{rel}");
+        }
+        else if (primaryUrl.StartsWith("https://resources.download.minecraft.net/", StringComparison.OrdinalIgnoreCase))
+        {
+            var rel = primaryUrl["https://resources.download.minecraft.net/".Length..];
+            urls.Add($"https://bmclapi2.bangbang93.com/assets/{rel}");
+        }
+        else if (primaryUrl.StartsWith("https://piston-data.mojang.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            var rel = primaryUrl["https://piston-data.mojang.com/".Length..];
+            urls.Add($"https://bmclapi2.bangbang93.com/{rel}");
+        }
+        else if (primaryUrl.StartsWith("https://launcher.mojang.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            var rel = primaryUrl["https://launcher.mojang.com/".Length..];
+            urls.Add($"https://bmclapi2.bangbang93.com/{rel}");
+        }
+        return urls;
+    }
+
+    private static void EnsureOpenAlNativesExtracted(MinecraftPath path, string launchVersionId, List<GameFile> files, ref int fixedCount)
+    {
+        try
+        {
+            var nativeDir = path.GetNativePath(launchVersionId);
+            Directory.CreateDirectory(nativeDir);
+            if (Directory.EnumerateFiles(nativeDir, "*OpenAL*.dll", SearchOption.AllDirectories).Any())
+                return;
+
+            var candidateJars = files
+                .Select(f => f.Path)
+                .Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p) &&
+                            (p.Contains("openal", StringComparison.OrdinalIgnoreCase) ||
+                             p.Contains("lwjgl-platform", StringComparison.OrdinalIgnoreCase)) &&
+                            p.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var jarPath in candidateJars)
+            {
+                using var zip = ZipFile.OpenRead(jarPath);
+                foreach (var entry in zip.Entries)
+                {
+                    if (!entry.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
+                        !entry.Name.Contains("OpenAL", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var outPath = Path.Combine(nativeDir, entry.Name);
+                    entry.ExtractToFile(outPath, overwrite: true);
+                    fixedCount++;
+                }
+            }
+        }
+        catch { }
+    }
+
+    private static async Task<string> ResolveOrInstallVersionIdAsync(string version, string loader, MinecraftPath path, MinecraftLauncher launcher)
+    {
+        var lower = loader.ToLowerInvariant();
+        if (lower == "vanilla")
+        {
+            var jsonPath = path.GetVersionJsonPath(version);
+            if (!File.Exists(jsonPath))
+            {
+                var meta = await launcher.GetVersionAsync(version);
+                return meta.Id;
+            }
+            return version;
+        }
+
+        if (Directory.Exists(path.Versions))
+        {
+            var match = Directory.GetDirectories(path.Versions)
+                .Select(Path.GetFileName)
+                .Where(n => !string.IsNullOrWhiteSpace(n) &&
+                            n!.Contains(version, StringComparison.OrdinalIgnoreCase) &&
+                            n.Contains(lower, StringComparison.OrdinalIgnoreCase) &&
+                            IsInstalledVersionValid(path, n))
+                .FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(match))
+                return match!;
+        }
+
+        return await InstallLoaderAsync(version, loader, path, launcher);
+    }
+
+    private static string ClassifyGameFile(GameFile file, MinecraftPath path)
+    {
+        var p = file.Path ?? "";
+        var n = file.Name ?? "";
+        if (n.Contains("openal", StringComparison.OrdinalIgnoreCase) ||
+            p.Contains("openal", StringComparison.OrdinalIgnoreCase) ||
+            n.Contains("native", StringComparison.OrdinalIgnoreCase) ||
+            p.Contains("natives-windows", StringComparison.OrdinalIgnoreCase))
+            return "Нативы / OpenAL";
+        if (!string.IsNullOrEmpty(path.Library) && p.StartsWith(path.Library, StringComparison.OrdinalIgnoreCase))
+            return "Библиотека";
+        if (!string.IsNullOrEmpty(path.Versions) && p.StartsWith(path.Versions, StringComparison.OrdinalIgnoreCase))
+            return "Клиент / Версия";
+        if ((!string.IsNullOrEmpty(path.Assets) && p.StartsWith(path.Assets, StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrEmpty(path.Resource) && p.StartsWith(path.Resource, StringComparison.OrdinalIgnoreCase)))
+            return "Ресурсы / Ассеты";
+        return "Файл игры";
+    }
+
+    private static string TryMakeRelative(string root, string target)
+    {
+        try { return Path.GetRelativePath(root, target); }
+        catch { return target; }
     }
 }
