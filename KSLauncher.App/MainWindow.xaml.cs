@@ -28,7 +28,9 @@ public sealed record UnifiedModItem(
     string IconUrl = "",
     string AvatarGlyph = "✦",
     string AvatarStart = "#F97316",
-    string AvatarEnd = "#8B5CF6"
+    string AvatarEnd = "#8B5CF6",
+    string CoverUrl = "",
+    bool HasWideCover = false
 );
 
 public sealed record HomeLaunchTarget(string Label, GameInstanceInfo? Instance);
@@ -84,7 +86,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _modSearchDebounce;
     private long _modSearchRequestId;
 
-    private const string CurrentVersion = "0.5.2";
+    private const string CurrentVersion = "0.5.3";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -108,6 +110,8 @@ public partial class MainWindow : Window
         Closing += MainWindow_Closing;
         SafeLoadAppIcon();
         _uiReady = true;
+        UpdateFilterTiles(ModSourceButtons, "modrinth");
+        UpdateFilterTiles(ModLoaderButtons, "fabric");
         HardwareLabel.Text = JvmTuning.HardwareSummary;
         RamSlider.Value = JvmTuning.RecommendedHeapMb / 1024.0;
         PrimaryColorWheelImage.Source = CreateColorWheelBitmap(180);
@@ -235,7 +239,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.5.2");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.5.3");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -1598,7 +1602,35 @@ del ""%~f0"" >nul 2>&1
     private void ModSourceBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_uiReady) return;
+        UpdateFilterTiles(ModSourceButtons, (ModSourceBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "modrinth");
         ScheduleModSearch();
+    }
+
+    private void ModSourceButton_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag?.ToString() is not { } source) return;
+        ModSourceBox.SelectedItem = ModSourceBox.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag?.ToString(), source, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void ModLoaderButton_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag?.ToString() is not { } loader) return;
+        ModLoaderBox.SelectedItem = ModLoaderBox.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag?.ToString(), loader, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void UpdateFilterTiles(Panel panel, string selectedTag)
+    {
+        foreach (var button in panel.Children.OfType<Button>())
+        {
+            var selected = string.Equals(button.Tag?.ToString(), selectedTag, StringComparison.OrdinalIgnoreCase);
+            button.Background = (Brush)FindResource(selected ? "Accent" : "AccentSurfaceSoft");
+            button.BorderBrush = (Brush)FindResource(selected ? "Accent" : "SurfaceBorder");
+            button.Foreground = selected
+                ? new SolidColorBrush(Color.FromRgb(16, 21, 18))
+                : new SolidColorBrush(Color.FromRgb(216, 229, 222));
+        }
     }
 
     private void ModFilters_SelectionChanged(object sender, SelectionChangedEventArgs e) => ScheduleModSearch();
@@ -1679,7 +1711,8 @@ del ""%~f0"" >nul 2>&1
                         IconUrl: cf.IconUrl,
                         AvatarGlyph: GetAvatarGlyph(cf.Title),
                         AvatarStart: GetAvatarColor(cf.Title, 0),
-                        AvatarEnd: GetAvatarColor(cf.Title, 1)
+                        AvatarEnd: GetAvatarColor(cf.Title, 1),
+                        CoverUrl: cf.IconUrl
                     ));
                 }
             }
@@ -1704,7 +1737,9 @@ del ""%~f0"" >nul 2>&1
                         IconUrl: mr.IconUrl,
                         AvatarGlyph: GetAvatarGlyph(mr.Title),
                         AvatarStart: GetAvatarColor(mr.Title, 0),
-                        AvatarEnd: GetAvatarColor(mr.Title, 1)
+                        AvatarEnd: GetAvatarColor(mr.Title, 1),
+                        CoverUrl: string.IsNullOrWhiteSpace(mr.FeaturedGallery) ? mr.IconUrl : mr.FeaturedGallery,
+                        HasWideCover: !string.IsNullOrWhiteSpace(mr.FeaturedGallery)
                     ));
                 }
             }
@@ -1893,7 +1928,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.5.2");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.5.3");
 
             foreach (var jar in jars)
             {
@@ -3031,6 +3066,8 @@ del ""%~f0"" >nul 2>&1
 
     private void ModLoaderBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_uiReady)
+            UpdateFilterTiles(ModLoaderButtons, (ModLoaderBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "fabric");
         if (!_uiReady || _suppressProfileClear) return;
         // Меняем ядро на главной только если выбрана «Обычная версия», чтобы не сбрасывать активную сборку
         if (_activeCustomInstancePath == null &&
