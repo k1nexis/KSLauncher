@@ -77,7 +77,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.4.4";
+    private const string CurrentVersion = "0.4.5";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -228,7 +228,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.4");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.5");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -1736,7 +1736,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.4");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.5");
 
             foreach (var jar in jars)
             {
@@ -1878,10 +1878,62 @@ del ""%~f0"" >nul 2>&1
         }
     }
 
-    private async void InstallMod_Click(object sender, RoutedEventArgs e)
+    private async void ShowModDetails_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not UnifiedModItem item) return;
-        var type = (ProjectTypeBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "mod";
+        var type = item.ProjectType;
+        var targetInst = ModTargetInstanceBox.SelectedItem as GameInstanceInfo;
+        var loader = targetInst != null && type != "modpack" ? targetInst.Loader : (ModLoaderBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "fabric";
+        var version = targetInst != null && type != "modpack" ? targetInst.Version : (ModVersionBox.SelectedItem as MinecraftVersion)?.Id;
+        if (string.IsNullOrWhiteSpace(version)) { StatusText.Text = "Сначала выберите версию Minecraft."; return; }
+        if (type == "mod" && loader is "vanilla" or "Any")
+        {
+            ConfirmDialog.ShowWarning(this, "Нужен модлоадер", "Для установки модов выберите Fabric, Forge, NeoForge или Quilt.");
+            return;
+        }
+
+        var detailsButton = sender as Button;
+        if (detailsButton != null) detailsButton.IsEnabled = false;
+        try
+        {
+            StatusText.Text = $"Ищу совместимые версии «{item.Title}»…";
+            IReadOnlyList<ModVersionEntry> entries;
+            if (item.Platform == "CurseForge" && item.RawProject is CurseForgeProject cfProject)
+            {
+                entries = (await _curseforge.GetCompatibleFilesAsync(cfProject, type, loader, version))
+                    .Select(file => new ModVersionEntry(file.Id.ToString(), file.VersionNumber, file.FileName,
+                        $"Minecraft {file.GameVersions}  ·  {loader}", file.Published, file.Downloads)).ToArray();
+            }
+            else if (item.RawProject is ModrinthProject mrProject)
+            {
+                entries = (await _modrinth.GetCompatibleVersionsAsync(mrProject.ProjectId, type, loader, version))
+                    .Select(file => new ModVersionEntry(file.Id, string.IsNullOrWhiteSpace(file.Name) ? file.VersionNumber : $"{file.Name}  ·  {file.VersionNumber}",
+                        file.FileName, $"Minecraft {file.GameVersions}  ·  {file.Loaders}", file.Published, file.Downloads)).ToArray();
+            }
+            else throw new InvalidOperationException("Источник этого проекта не поддерживает просмотр версий.");
+
+            var dialog = new ModProjectDetailsDialog(item, entries) { Owner = this };
+            if (dialog.ShowDialog() == true && dialog.SelectedVersion is { } selected)
+                await InstallModAsync(item, selected.Id);
+            else StatusText.Text = $"Просмотр версий «{item.Title}» закрыт.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Не удалось открыть версии: {ex.Message}";
+            ConfirmDialog.ShowError(this, "Версии мода недоступны", ex.Message);
+        }
+        finally { if (detailsButton != null) detailsButton.IsEnabled = true; }
+    }
+
+    private async void InstallMod_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is UnifiedModItem item)
+            await InstallModAsync(item, null);
+    }
+
+    private async Task InstallModAsync(UnifiedModItem item, string? selectedVersionId)
+    {
+        var type = item.ProjectType;
         var targetInst = ModTargetInstanceBox.SelectedItem as GameInstanceInfo;
         var loader = targetInst != null && type != "modpack"
             ? targetInst.Loader
@@ -1893,6 +1945,8 @@ del ""%~f0"" >nul 2>&1
 
         var targetInstanceRoot = targetInst?.FolderPath ?? _activeCustomInstancePath ?? _minecraft.InstancesRoot;
 
+        InstallProgress.IsIndeterminate = true;
+        ProgressText.Text = "ЗАГРУЗКА";
         try
         {
             StatusText.Text = $"Загружаю «{item.Title}» из {item.Platform} вместе с зависимостями…";
@@ -1903,14 +1957,16 @@ del ""%~f0"" >nul 2>&1
 
             if (item.Platform == "CurseForge" && item.RawProject is CurseForgeProject cfProject)
             {
-                var result = await _curseforge.InstallAsync(cfProject, type, loader, version, targetInstanceRoot);
+                var result = await _curseforge.InstallAsync(cfProject, type, loader, version, targetInstanceRoot,
+                    selectedFileId: int.TryParse(selectedVersionId, out var curseFileId) ? curseFileId : null);
                 fileName = result.FileName;
                 targetDir = result.TargetDirectory;
                 dependencies = result.Dependencies;
             }
             else if (item.RawProject is ModrinthProject mrProject)
             {
-                var result = await _modrinth.InstallAsync(mrProject, type, loader, version, targetInstanceRoot);
+                var result = await _modrinth.InstallAsync(mrProject, type, loader, version, targetInstanceRoot,
+                    versionId: selectedVersionId);
                 fileName = result.FileName;
                 targetDir = result.TargetDirectory;
                 dependencies = result.Dependencies;
@@ -1938,6 +1994,12 @@ del ""%~f0"" >nul 2>&1
         {
             StatusText.Text = $"Загрузка не выполнена: {ex.Message}";
             ConfirmDialog.ShowError(this, "Ошибка загрузки", ex.Message);
+        }
+        finally
+        {
+            InstallProgress.IsIndeterminate = false;
+            InstallProgress.Value = 0;
+            ProgressText.Text = "ГОТОВ";
         }
     }
 

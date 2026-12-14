@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http;
 using System.Text.Json;
 using System.IO;
+using System.Net;
 
 namespace KSLauncher.App.Services;
 
@@ -19,6 +20,7 @@ public sealed record CurseForgeInstallResult(
     IReadOnlyList<string> Dependencies,
     string TargetDirectory
 );
+public sealed record CurseForgeFileChoice(int Id, string VersionNumber, string Name, string FileName, string Published, string GameVersions, long Downloads);
 
 public sealed class CurseForgeService
 {
@@ -28,7 +30,13 @@ public sealed class CurseForgeService
 
     private static HttpClient CreateClient()
     {
-        var client = new HttpClient
+        var handler = new SocketsHttpHandler
+        {
+            MaxConnectionsPerServer = 8,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli
+        };
+        var client = new HttpClient(handler)
         {
             BaseAddress = new Uri("https://api.curseforge.com/v1/"),
             Timeout = TimeSpan.FromSeconds(35)
@@ -98,7 +106,8 @@ public sealed class CurseForgeService
         string loader, 
         string gameVersion, 
         string instancesRoot, 
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int? selectedFileId = null)
     {
         var instance = (File.Exists(Path.Combine(instancesRoot, "instance.json")) || Directory.Exists(Path.Combine(instancesRoot, "mods")))
             ? instancesRoot
@@ -125,10 +134,36 @@ public sealed class CurseForgeService
             targetDir,
             installedIds,
             dependenciesList,
-            cancellationToken
+            cancellationToken,
+            selectedFileId
         );
 
         return new CurseForgeInstallResult(primaryFileName, dependenciesList, targetDir);
+    }
+
+    public async Task<IReadOnlyList<CurseForgeFileChoice>> GetCompatibleFilesAsync(CurseForgeProject project, string projectType, string loader, string gameVersion, CancellationToken ct = default)
+    {
+        int loaderType = loader.ToLowerInvariant() switch { "forge" => 1, "fabric" => 4, "quilt" => 5, "neoforge" => 6, _ => 0 };
+        var url = $"mods/{project.Id}/files?pageSize=50&sortField=4&sortOrder=desc";
+        if (!string.IsNullOrWhiteSpace(gameVersion)) url += $"&gameVersion={Uri.EscapeDataString(gameVersion)}";
+        if (loaderType > 0 && projectType == "mod") url += $"&modLoaderType={loaderType}";
+        using var response = await Client.GetAsync(url, ct);
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ct));
+        if (!json.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return [];
+        return data.EnumerateArray().Select(file =>
+        {
+            var fileName = file.TryGetProperty("fileName", out var fn) ? fn.GetString() ?? "file" : "file";
+            var fileId = file.GetProperty("id").GetInt32();
+            var version = file.TryGetProperty("displayName", out var display) ? display.GetString() ?? fileName : fileName;
+            var gameVersions = file.TryGetProperty("gameVersions", out var games) && games.ValueKind == JsonValueKind.Array
+                ? string.Join(", ", games.EnumerateArray().Select(x => x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x)).Take(5))
+                : gameVersion;
+            var date = file.TryGetProperty("fileDate", out var dateElement) && DateTime.TryParse(dateElement.GetString(), out var parsedDate)
+                ? parsedDate.ToLocalTime().ToString("dd.MM.yyyy") : "Дата неизвестна";
+            var downloads = file.TryGetProperty("downloadCount", out var count) ? (long)count.GetDouble() : 0;
+            return new CurseForgeFileChoice(fileId, version, version, fileName, date, gameVersions, downloads);
+        }).ToArray();
     }
 
     public async Task<string> DownloadModWithDependenciesAsync(
@@ -140,7 +175,8 @@ public sealed class CurseForgeService
         string targetDir,
         HashSet<int> installedMods,
         List<string> downloadedDependencies,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? selectedFileId = null)
     {
         if (!installedMods.Add(modId)) return $"{modTitle}.jar";
 
@@ -153,7 +189,7 @@ public sealed class CurseForgeService
             _ => 0
         };
 
-        var filesUrl = $"mods/{modId}/files?pageSize=20";
+        var filesUrl = $"mods/{modId}/files?pageSize=50&sortField=4&sortOrder=desc";
         if (!string.IsNullOrWhiteSpace(gameVersion)) filesUrl += $"&gameVersion={Uri.EscapeDataString(gameVersion)}";
         if (loaderType > 0 && projectType == "mod") filesUrl += $"&modLoaderType={loaderType}";
 
@@ -166,7 +202,11 @@ public sealed class CurseForgeService
             throw new InvalidOperationException($"На CurseForge не найден совместимый файл для {modTitle} (Minecraft {gameVersion} / {loader}).");
         }
 
-        var fileItem = data.EnumerateArray().First();
+        var fileItem = selectedFileId is int requestedId
+            ? data.EnumerateArray().FirstOrDefault(item => item.TryGetProperty("id", out var id) && id.GetInt32() == requestedId)
+            : data.EnumerateArray().First();
+        if (fileItem.ValueKind == JsonValueKind.Undefined)
+            throw new InvalidOperationException("Выбранная версия CurseForge больше недоступна. Обновите список версий и попробуйте снова.");
         var fileName = SafeFileName(fileItem.GetProperty("fileName").GetString() ?? $"{modTitle}.jar");
         var downloadUrl = fileItem.TryGetProperty("downloadUrl", out var dl) ? dl.GetString() : null;
 
@@ -224,9 +264,9 @@ public sealed class CurseForgeService
             downloadRes.EnsureSuccessStatusCode();
 
             await using (var src = await downloadRes.Content.ReadAsStreamAsync(ct))
-            await using (var dst = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            await using (var dst = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, useAsync: true))
             {
-                await src.CopyToAsync(dst, ct);
+                await src.CopyToAsync(dst, 1024 * 1024, ct);
             }
 
             if (fileItem.TryGetProperty("hashes", out var hashes) && hashes.ValueKind == JsonValueKind.Array)
