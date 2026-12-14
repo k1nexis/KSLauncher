@@ -637,6 +637,27 @@
     code { background:#f1f4f9!important; color:#3156d9!important; }
     ::selection { background:#dce5ff!important; color:#172033!important; }
   </style>
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('ks_admin_theme') || 'light'; } catch { document.documentElement.dataset.theme = 'light'; }</script>
+  <style id="ks-admin-theme-selector">
+    .theme-choice { display:flex; gap:8px; margin:0 0 20px; padding:4px; border:1px solid #e2e7ef; border-radius:12px; background:#f5f7fb; }
+    .theme-choice button { flex:1; border:1px solid transparent; border-radius:9px; padding:9px 12px; background:transparent; color:#667085; font:600 13px Inter,sans-serif; cursor:pointer; transition:background .16s,border-color .16s,color .16s; }
+    .theme-choice button[aria-pressed="true"] { background:#fff; border-color:#dce3f2; color:#243b7b; box-shadow:0 1px 3px rgba(16,24,40,.08); }
+    html[data-theme="dark"] { color-scheme:dark; --bg-dark:#10131c; --bg-card:#191e2a; --bg-card-hover:#222a39; --bg-card-sub:#171c27; --border:#30394a; --border-sub:#2a3241; --accent:#7795ff; --accent-glow:rgba(87,119,224,.22); --cyan:#7bb7ff; --cyan-glow:rgba(90,156,232,.16); --emerald:#47bd91; --rose:#ff7887; --amber:#f2bd61; --text:#eef2fa; --text-muted:#aab4c6; --text-dim:#8490a4; --gradient-brand:linear-gradient(135deg,#3156d9,#5475e8); }
+    html[data-theme="dark"] body { background:#10131c!important; background-image:linear-gradient(180deg,#111620 0%,#0d1017 100%)!important; color:#eef2fa!important; }
+    html[data-theme="dark"] #authOverlay { background:rgba(9,12,18,.91)!important; }
+    html[data-theme="dark"] .auth-card, html[data-theme="dark"] .panel-box, html[data-theme="dark"] .stat-card, html[data-theme="dark"] .chart-card, html[data-theme="dark"] .table-wrap, html[data-theme="dark"] .card { background:#191e2a!important; color:#eef2fa!important; border-color:#30394a!important; box-shadow:0 12px 34px rgba(0,0,0,.28)!important; }
+    html[data-theme="dark"] header { background:rgba(20,25,36,.96)!important; border-color:#2a3241!important; }
+    html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea { background:#111722!important; color:#eef2fa!important; border-color:#354052!important; }
+    html[data-theme="dark"] .btn-secondary { background:#202736!important; color:#e3e9f5!important; border-color:#384356!important; }
+    html[data-theme="dark"] table th { background:#202736!important; color:#c5cede!important; }
+    html[data-theme="dark"] table td { border-color:#2a3241!important; color:#d6dcea!important; }
+    html[data-theme="dark"] code { background:#202736!important; color:#a8bcff!important; }
+    html[data-theme="dark"] .theme-choice { background:#111722; border-color:#30394a; }
+    html[data-theme="dark"] .theme-choice button { color:#abb5c6; }
+    html[data-theme="dark"] .theme-choice button[aria-pressed="true"] { color:#fff; background:#29344d; border-color:#52658b; box-shadow:none; }
+    .auth-logo { color:#fff!important; }
+    @media (prefers-reduced-motion:reduce) { .theme-choice button { transition:none; } }
+  </style>
 </head>
 <body>
 
@@ -646,6 +667,10 @@
       <div class="auth-logo">KS</div>
       <h2 style="font-family:'Cabinet Grotesk',sans-serif;font-weight:900;font-size:24px;margin-bottom:6px;">Админ-панель KS Launcher</h2>
       <p style="color:var(--text-muted);font-size:13px;margin-bottom:24px;">Введите мастер-ключ администратора проекта для входа в панель</p>
+      <div class="theme-choice" role="group" aria-label="Тема панели">
+        <button id="darkThemeChoice" type="button" aria-pressed="false" onclick="setAdminTheme('dark')">◐ Тёмная</button>
+        <button id="lightThemeChoice" type="button" aria-pressed="false" onclick="setAdminTheme('light')">☼ Светлая</button>
+      </div>
       
       <div class="form-group" style="text-align:left;">
         <label class="form-label">Ключ доступа / Пароль</label>
@@ -1052,6 +1077,15 @@
   <div id="toast">✔ Изменения сохранены</div>
 
   <script>
+    function setAdminTheme(theme) {
+      const selected = theme === 'dark' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = selected;
+      try { localStorage.setItem('ks_admin_theme', selected); } catch {}
+      document.getElementById('darkThemeChoice')?.setAttribute('aria-pressed', String(selected === 'dark'));
+      document.getElementById('lightThemeChoice')?.setAttribute('aria-pressed', String(selected === 'light'));
+    }
+    setAdminTheme(document.documentElement.dataset.theme || 'light');
+
     const API_BASE = "https://kslauncher-api.nerck522.workers.dev";
 
     const DEFAULT_DATA = {
