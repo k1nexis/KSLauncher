@@ -24,7 +24,11 @@ public sealed record UnifiedModItem(
     string PlatformColor,
     object RawProject,
     string Loader = "Fabric",
-    string Version = "1.20.4"
+    string Version = "1.20.4",
+    string IconUrl = "",
+    string AvatarGlyph = "✦",
+    string AvatarStart = "#F97316",
+    string AvatarEnd = "#8B5CF6"
 );
 
 public sealed record HomeLaunchTarget(string Label, GameInstanceInfo? Instance);
@@ -77,7 +81,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.4.7";
+    private const string CurrentVersion = "0.4.8";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -228,7 +232,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.7");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.8");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -678,7 +682,7 @@ public partial class MainWindow : Window
             logContent.Contains("Duplicate mod id", StringComparison.OrdinalIgnoreCase))
         {
             isModCrash = true;
-            explanation = "Обнаружены дубликаты одного и того же мода в папке mods. Починка автоматически отключит лишние копии.";
+            explanation = "В журнале загрузчика найдены повторяющиеся идентификаторы модов. Выбери конкретный файл в списке действий: он будет перемещён в _disabled_mods.";
         }
         else if (logContent.Contains("Missing or unsupported mandatory dependencies", StringComparison.OrdinalIgnoreCase) ||
                  logContent.Contains("needs language provider", StringComparison.OrdinalIgnoreCase) ||
@@ -688,7 +692,7 @@ public partial class MainWindow : Window
                    logContent.Contains("kotlinforforge", StringComparison.OrdinalIgnoreCase))))
         {
             isModCrash = true;
-            explanation = "Не хватает обязательной библиотеки или мода-зависимости (например Fabric API, Kotlin for Forge и т.п.). «Починить сборку» постарается докачать её автоматически.";
+            explanation = "Загрузчик сообщает об отсутствующей обязательной библиотеке или зависимости. Если её название распознано, выбери установку ниже; иначе выбери мод, указанный в сообщении конфликта.";
         }
         else if (logContent.Contains("LoaderExceptionModCrash", StringComparison.OrdinalIgnoreCase) ||
                  logContent.Contains("Caught exception from", StringComparison.OrdinalIgnoreCase) ||
@@ -697,8 +701,8 @@ public partial class MainWindow : Window
             isModCrash = true;
             var caughtMatch = Regex.Match(logContent, @"Caught exception from ([^\r\n(]+?)\s*\(([a-z0-9_\-]+)\)", RegexOptions.IgnoreCase);
             explanation = caughtMatch.Success
-                ? $"Мод «{caughtMatch.Groups[1].Value.Trim()}» ({caughtMatch.Groups[2].Value}) вызвал ошибку совместимости (NoSuchMethodError / конфликт версий с другими модами). «Починить сборку» автоматически отключит его в _disabled_mods."
-                : $"Один из модов вызвал ошибку совместимости при инициализации ({loader}). «Починить сборку» определит проблемный мод и отключит его.";
+                ? $"Лог указывает на мод «{caughtMatch.Groups[1].Value.Trim()}» ({caughtMatch.Groups[2].Value}); возможен конфликт API или версий. Выбери файл этого мода ниже, чтобы временно отключить его."
+                : $"В логе обнаружена ошибка совместимости при инициализации ({loader}). Ниже можно выбрать мод для обратимого отключения или восстановить библиотеки.";
         }
         else if (logContent.Contains("net.fabricmc.loader.impl.FormattedException") ||
                  logContent.Contains("ModResolutionException") ||
@@ -707,7 +711,7 @@ public partial class MainWindow : Window
                  logContent.Contains("ModLoadingException"))
         {
             isModCrash = true;
-            explanation = $"Ошибка загрузчика {loader}: обнаружены несовместимые моды или конфликт версий. «Починить сборку» проверит моды и отключит проблемные.";
+            explanation = $"Ошибка загрузчика {loader}: обнаружены несовместимые моды или конфликт версий. Выбери конкретный мод для временного отключения либо установку распознанной библиотеки.";
         }
         else if (logContent.Contains("org.spongepowered.asm.mixin") ||
                  logContent.Contains("MixinTransformationException") ||
@@ -715,7 +719,7 @@ public partial class MainWindow : Window
                  logContent.Contains("IllegalAccessError"))
         {
             isModCrash = true;
-            explanation = "Критический сбой Mixin / несовместимость мода с версией загрузчика. Починка определит проблемный мод и перенесёт его в _disabled_mods.";
+            explanation = "Критический сбой Mixin: модификация несовместима с версией игры или загрузчика. Выбери мод для обратимого отключения.";
         }
         else if (logContent.Contains("UnsupportedClassVersionError"))
         {
@@ -745,6 +749,11 @@ public partial class MainWindow : Window
             }
         }
 
+        var findings = logContent.Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0 && Regex.IsMatch(line, "requires|missing|incompatible|duplicate|conflict|caught exception from|NoSuchMethodError", RegexOptions.IgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToArray();
+        if (findings.Length > 0) explanation += "\n\nСтроки с причиной из лога:\n• " + string.Join("\n• ", findings.Select(x => x.Length > 200 ? x[..200] + "…" : x));
         return (isModCrash, explanation, logContent);
     }
 
@@ -1188,10 +1197,10 @@ public partial class MainWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is not GameInstanceInfo instance) return;
         var (_, explanation, logContent) = AnalyzeCrash(instance.FolderPath, instance.Version, instance.Loader);
-        var dialog = new RepairDialog(instance.Name, explanation, logContent) { Owner = this };
+        var dialog = new RepairDialog(instance.Name, explanation, logContent, GetRepairChoices(instance.FolderPath, logContent)) { Owner = this };
         if (dialog.ShowDialog() == true)
         {
-            await RunRepairWorkflowAsync(instance.FolderPath, instance.Version, instance.Loader, instance.Name);
+            await RunRepairWorkflowAsync(instance.FolderPath, instance.Version, instance.Loader, instance.Name, dialog.SelectedAction);
         }
     }
 
@@ -1204,14 +1213,25 @@ public partial class MainWindow : Window
         var explanation = _lastCrashExplanation ?? "Обнаружен сбой при загрузке модификаций.";
         var log = _lastCrashReport ?? string.Join("\n", _minecraft.Logs.GetLogs().TakeLast(60));
 
-        var dialog = new RepairDialog(name, explanation, log) { Owner = this };
+        var dialog = new RepairDialog(name, explanation, log, GetRepairChoices(path, log)) { Owner = this };
         if (dialog.ShowDialog() == true)
         {
-            await RunRepairWorkflowAsync(path, version, loader, name);
+            await RunRepairWorkflowAsync(path, version, loader, name, dialog.SelectedAction);
         }
     }
 
-    private async Task RunRepairWorkflowAsync(string instanceRoot, string version, string loader, string instanceName)
+    private static IReadOnlyList<string> GetRepairChoices(string instanceRoot, string log)
+    {
+        var choices = new List<string>();
+        var mods = Path.Combine(instanceRoot, "mods");
+        if (Directory.Exists(mods))
+            choices.AddRange(Directory.GetFiles(mods, "*.jar").Select(f => "Отключить мод: " + Path.GetFileName(f)));
+        foreach (var id in new[] { "fabric-api", "architectury", "cloth-config", "kotlin-for-forge", "kotlinforforge", "geckolib" })
+            if (log.Contains(id, StringComparison.OrdinalIgnoreCase)) choices.Add("Установить библиотеку: " + id);
+        return choices;
+    }
+
+    private async Task RunRepairWorkflowAsync(string instanceRoot, string version, string loader, string instanceName, string action)
     {
         PlayButton.IsEnabled = false;
         InstallProgress.IsIndeterminate = true;
@@ -1220,10 +1240,34 @@ public partial class MainWindow : Window
 
         try
         {
+            var explicitActions = new List<string>();
+            if (action.StartsWith("Отключить мод: ", StringComparison.Ordinal))
+            {
+                var filename = action["Отключить мод: ".Length..];
+                var source = Path.Combine(instanceRoot, "mods", Path.GetFileName(filename));
+                if (File.Exists(source))
+                {
+                    var disabled = Path.Combine(instanceRoot, "_disabled_mods");
+                    Directory.CreateDirectory(disabled);
+                    var target = Path.Combine(disabled, Path.GetFileName(source));
+                    if (File.Exists(target)) target = Path.Combine(disabled, Path.GetFileNameWithoutExtension(source) + "-" + DateTime.Now.ToString("yyyyMMddHHmmss") + Path.GetExtension(source));
+                    File.Move(source, target);
+                    explicitActions.Add("По вашему выбору мод перемещён в _disabled_mods: " + Path.GetFileName(source));
+                }
+            }
+            else if (action.StartsWith("Установить библиотеку: ", StringComparison.Ordinal))
+            {
+                var slug = action["Установить библиотеку: ".Length..];
+                var result = await _modrinth.SearchAsync(slug, "mod", loader, version);
+                var project = result.FirstOrDefault(x => x.Slug.Equals(slug, StringComparison.OrdinalIgnoreCase)) ?? result.FirstOrDefault();
+                if (project is null) throw new InvalidOperationException($"В каталоге не найдена совместимая библиотека {slug} для {version} / {loader}.");
+                var installed = await _modrinth.InstallAsync(project, "mod", loader, version, instanceRoot);
+                explicitActions.Add("Установлена библиотека: " + project.Title + (installed.Dependencies.Count > 0 ? " вместе с обязательными зависимостями" : ""));
+            }
             var report = await _minecraft.RepairInstanceAsync(instanceRoot, version, loader, progress =>
             {
                 Dispatcher.Invoke(() => StatusText.Text = progress);
-            });
+            }, allowAutomaticModChanges: false);
 
             InstallProgress.IsIndeterminate = false;
             InstallProgress.Value = 100;
@@ -1233,7 +1277,7 @@ public partial class MainWindow : Window
             _lastCrashReport = null;
             _lastCrashExplanation = null;
             LoadLibraryInstances();
-            ConfirmDialog.ShowSuccess(this, "Восстановление завершено", report);
+            ConfirmDialog.ShowSuccess(this, "Восстановление завершено", (explicitActions.Count == 0 ? "Выбрано восстановление файлов игры и библиотек.\n\n" : string.Join("\n", explicitActions) + "\n\n") + report);
         }
         catch (Exception ex)
         {
@@ -1591,7 +1635,11 @@ del ""%~f0"" >nul 2>&1
                         PlatformColor: "#FF6B00",
                         RawProject: cf,
                         Loader: loaderTitle,
-                        Version: versionTitle
+                        Version: versionTitle,
+                        IconUrl: cf.IconUrl,
+                        AvatarGlyph: GetAvatarGlyph(cf.Title),
+                        AvatarStart: GetAvatarColor(cf.Title, 0),
+                        AvatarEnd: GetAvatarColor(cf.Title, 1)
                     ));
                 }
             }
@@ -1611,7 +1659,11 @@ del ""%~f0"" >nul 2>&1
                         PlatformColor: "#1BD96A",
                         RawProject: mr,
                         Loader: loaderTitle,
-                        Version: versionTitle
+                        Version: versionTitle,
+                        IconUrl: mr.IconUrl,
+                        AvatarGlyph: GetAvatarGlyph(mr.Title),
+                        AvatarStart: GetAvatarColor(mr.Title, 0),
+                        AvatarEnd: GetAvatarColor(mr.Title, 1)
                     ));
                 }
             }
@@ -1627,6 +1679,67 @@ del ""%~f0"" >nul 2>&1
         {
             SearchModsButton.IsEnabled = true;
         }
+    }
+
+    private static string GetAvatarGlyph(string title) => string.IsNullOrWhiteSpace(title) ? "✦" : title.Trim()[0].ToString().ToUpperInvariant();
+
+    private static string GetAvatarColor(string title, int offset)
+    {
+        string[][] pairs = [["#F97316", "#DB2777"], ["#06B6D4", "#4F46E5"], ["#84CC16", "#0D9488"], ["#F43F5E", "#7C3AED"], ["#EAB308", "#EA580C"], ["#14B8A6", "#2563EB"]];
+        var index = (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(title ?? "") % (uint)pairs.Length;
+        return pairs[(index + (uint)offset) % (uint)pairs.Length][offset];
+    }
+
+    private async void AiBuild_Click(object sender, RoutedEventArgs e)
+    {
+        if (NewInstanceVersionBox.SelectedItem is not MinecraftVersion version)
+        {
+            ConfirmDialog.ShowWarning(this, "Мастер сборки", "Сначала выберите версию Minecraft в форме создания сборки.");
+            return;
+        }
+        var prompt = AiBuildPromptBox.Text.Trim();
+        if (prompt.Length < 3) { ConfirmDialog.ShowWarning(this, "Мастер сборки", "Опишите, что хотите получить от игры."); return; }
+        var loader = (NewInstanceLoaderBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "fabric";
+        var terms = new List<string>();
+        var map = new (string[] Words, string Query)[]
+        {
+            (["маг", "magic", "волшеб", "заклин"], "magic"), (["приключ", "adventure", "исслед", "данж", "dungeon"], "adventure"),
+            (["биом", "мир", "world", "природ", "landscape"], "world generation"), (["fps", "оптим", "быстр", "optimization"], "optimization"),
+            (["тех", "technology", "машин", "индустр"], "technology"), (["строй", "decorat", "декор"], "decoration"),
+            (["бой", "оруж", "combat", "монстр"], "combat"), (["еда", "кулинар", "food"], "food")
+        };
+        foreach (var (words, query) in map) if (words.Any(w => prompt.Contains(w, StringComparison.OrdinalIgnoreCase))) terms.Add(query);
+        if (terms.Count == 0) terms.AddRange(prompt.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(x => x.Length > 3).Take(3));
+        AiBuildButton.IsEnabled = false;
+        try
+        {
+            StatusText.Text = "Мастер ищет совместимые моды…";
+            var found = new Dictionary<string, ModrinthProject>(StringComparer.OrdinalIgnoreCase);
+            foreach (var term in terms.Take(6))
+            {
+                var results = await _modrinth.SearchAsync(term, "mod", loader, version.Id);
+                foreach (var project in results.Take(2)) found.TryAdd(project.ProjectId, project);
+            }
+            var picks = found.Values.OrderByDescending(x => x.Downloads).Take(8).ToArray();
+            if (picks.Length == 0) { ConfirmDialog.ShowWarning(this, "Мастер сборки", "В каталоге не нашлось совместимых модов. Попробуйте изменить описание или загрузчик."); return; }
+            var choice = string.Join("\n", picks.Select((x, i) => $"{i + 1}. {x.Title}"));
+            if (MessageBox.Show(this, $"По описанию «{prompt}» подобраны моды для Minecraft {version.Id} ({loader}):\n\n{choice}\n\nСоздать сборку и скачать их?", "Мастер сборки KS", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            var name = string.IsNullOrWhiteSpace(NewInstanceNameBox.Text) ? "Моя сборка" : NewInstanceNameBox.Text.Trim();
+            var instance = _minecraft.Instances.CreateInstance(name, version.Id, loader);
+            int installed = 0;
+            foreach (var project in picks)
+            {
+                StatusText.Text = $"Скачиваю {project.Title} и зависимости…";
+                try { await _modrinth.InstallAsync(project, "mod", loader, version.Id, instance.FolderPath); installed++; }
+                catch (Exception ex) { _minecraft.Logs.Append("AI build skipped " + project.Slug + ": " + ex.Message, isError: true); }
+            }
+            _activeCustomInstancePath = instance.FolderPath;
+            LoadLibraryInstances();
+            StatusText.Text = $"Сборка «{name}» готова: установлено модов {installed} из {picks.Length}.";
+            ConfirmDialog.ShowSuccess(this, "Сборка готова", $"{name}\nMinecraft {version.Id} · {loader}\nУстановлено модов: {installed} из {picks.Length}.\n\nМастер работает без платного ключа; каталогу Modrinth может применяться его обычное ограничение запросов.");
+        }
+        catch (Exception ex) { ConfirmDialog.ShowError(this, "Мастер сборки", ex.Message); }
+        finally { AiBuildButton.IsEnabled = true; }
     }
 
     private bool _suppressTargetInstanceSync;
@@ -1737,7 +1850,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.7");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.8");
 
             foreach (var jar in jars)
             {
@@ -2457,6 +2570,86 @@ del ""%~f0"" >nul 2>&1
             StatusText.Text = $"Сохранён локальный профиль {username}.offline (UUID {profile.Uuid}).";
         }
         catch (Exception ex) { ConfirmDialog.ShowWarning(this, "Некорректный ник", ex.Message); }
+    }
+
+    private async void UploadOfflineSkin_Click(object sender, RoutedEventArgs e)
+    {
+        var active = _accountManager.GetActiveAccount();
+        if (active is not null && active.Type is not ("offline" or "ks"))
+        {
+            CosmeticsPreviewStatus.Text = "Сначала выберите офлайн-профиль. Скин Microsoft или Ely.by настраивается в соответствующей системе.";
+            return;
+        }
+
+        var username = OfflineNameBox.Text.Trim();
+        if (!Regex.IsMatch(username, "^[A-Za-z0-9_]{3,16}$"))
+        {
+            CosmeticsPreviewStatus.Text = "Сначала укажите ник из 3–16 латинских букв, цифр или знаков _.";
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "Выберите PNG-скин Minecraft",
+            Filter = "PNG-скин (*.png)|*.png",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            var file = new FileInfo(dialog.FileName);
+            if (file.Length is < 24 or > 4 * 1024 * 1024)
+                throw new InvalidOperationException("PNG должен быть размером от 24 байт до 4 МБ.");
+
+            var bytes = await File.ReadAllBytesAsync(dialog.FileName);
+            if (bytes[0] != 137 || bytes[1] != 80 || bytes[2] != 78 || bytes[3] != 71 ||
+                bytes[4] != 13 || bytes[5] != 10 || bytes[6] != 26 || bytes[7] != 10)
+                throw new InvalidOperationException("Файл не является PNG.");
+
+            using var stream = new MemoryStream(bytes, writable: false);
+            var frame = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var validSize = (frame.PixelWidth == 64 && frame.PixelHeight == 64) ||
+                            (frame.PixelWidth == 64 && frame.PixelHeight == 32) ||
+                            (frame.PixelWidth == 128 && frame.PixelHeight == 128);
+            if (!validSize)
+                throw new InvalidOperationException($"Размер {frame.PixelWidth}×{frame.PixelHeight} не подходит. Нужен скин 64×64, 64×32 или 128×128.");
+
+            var profile = await _profiles.SaveAsync(username);
+            LocalSkinServer.SaveLocalCosmetic(username, "skin", bytes);
+            if (active is null || active.Type.Equals("offline", StringComparison.OrdinalIgnoreCase))
+            {
+                var saved = new SavedAccount(
+                    Id: $"offline_{username}",
+                    Username: username,
+                    Type: "offline",
+                    Uuid: profile.Uuid,
+                    IsActive: true);
+                _accountManager.SaveAccount(saved);
+                ApplyActiveAccount(saved);
+            }
+
+            _skinServer.EnsureStarted(CloudUrlBox.Text);
+            RefreshCosmeticsPreview();
+            CosmeticsPreviewStatus.Text = $"Скин загружен для офлайн-профиля {username}. Клиент подключает его локально; на сервере показ скинов другим игрокам зависит от их или серверной системы скинов.";
+            StatusText.Text = $"PNG-скин применён к профилю {username}.";
+        }
+        catch (Exception ex)
+        {
+            CosmeticsPreviewStatus.Text = ex.Message;
+        }
+    }
+
+    private void OpenElySkinSite_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://ely.by/skins/add?lang=ru") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ElyStatusText.Text = $"Не удалось открыть Ely.by: {ex.Message}";
+        }
     }
 
     private async void MicrosoftLogin_Click(object sender, RoutedEventArgs e)
@@ -3281,6 +3474,34 @@ del ""%~f0"" >nul 2>&1
         ApplyAccentTheme();
         await SaveSettingsAsync(_backgroundPath);
         AccentApplyStatus.Text = "Цвет темы применён";
+    }
+
+    private async void RandomAccentPalette_Click(object sender, RoutedEventArgs e)
+    {
+        var palettes = new (string Name, string Primary, string Secondary)[]
+        {
+            ("Киберпанк", "#FF2D95", "#00D4FF"),
+            ("Закат", "#FF4D6D", "#FFC857"),
+            ("Неон", "#A3FF12", "#00E5FF"),
+            ("Космос", "#9D4EDD", "#F72585"),
+            ("Арктика", "#35C9FF", "#B8F3FF"),
+            ("Плазма", "#FF7A18", "#AF002D")
+        };
+        var palette = palettes[Random.Shared.Next(palettes.Length)];
+        _selectingSecondaryWheel = false;
+        if (AccentBrightnessSlider is not null) AccentBrightnessSlider.Value = 1;
+        _pendingAccentColor = palette.Primary;
+        _pendingSecondaryAccentColor = palette.Secondary;
+        _pendingGradientAccent = true;
+        _accentColor = palette.Primary;
+        _secondaryAccentColor = palette.Secondary;
+        _gradientAccent = true;
+        if (GradientAccentBox is not null) GradientAccentBox.IsChecked = true;
+        UpdateColorWheelLayout();
+        UpdatePendingColorPreview();
+        ApplyAccentTheme();
+        await SaveSettingsAsync(_backgroundPath);
+        AccentApplyStatus.Text = $"Палитра «{palette.Name}» применена";
     }
 
     private void UpdateColorWheelLayout()

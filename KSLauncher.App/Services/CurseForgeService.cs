@@ -12,7 +12,8 @@ public sealed record CurseForgeProject(
     string Title,
     string Description,
     long Downloads,
-    string ProjectType
+    string ProjectType,
+    string IconUrl = ""
 );
 
 public sealed record CurseForgeInstallResult(
@@ -92,8 +93,9 @@ public sealed class CurseForgeService
                 var summary = item.TryGetProperty("summary", out var s) ? s.GetString() ?? "" : "";
                 var slug = item.TryGetProperty("slug", out var sl) ? sl.GetString() ?? id.ToString() : id.ToString();
                 var downloads = item.TryGetProperty("downloadCount", out var d) ? (long)d.GetDouble() : 0;
+                var icon = item.TryGetProperty("logo", out var logo) && logo.ValueKind == JsonValueKind.Object && logo.TryGetProperty("url", out var logoUrl) ? logoUrl.GetString() ?? "" : "";
 
-                list.Add(new CurseForgeProject(id, slug, name, summary, downloads, projectType));
+                list.Add(new CurseForgeProject(id, slug, name, summary, downloads, projectType, icon));
             }
         }
 

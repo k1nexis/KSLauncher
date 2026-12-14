@@ -8,7 +8,7 @@ using System.Net;
 
 namespace KSLauncher.App.Services;
 
-public sealed record ModrinthProject(string ProjectId, string Slug, string Title, string Description, long Downloads, string ProjectType);
+public sealed record ModrinthProject(string ProjectId, string Slug, string Title, string Description, long Downloads, string ProjectType, string IconUrl = "");
 public sealed record ModrinthInstallResult(string FileName, IReadOnlyList<string> Dependencies, string TargetDirectory);
 public sealed record ModrinthVersionChoice(string Id, string VersionNumber, string Name, string GameVersions, string Loaders, string Published, string FileName, long Downloads);
 
@@ -44,7 +44,8 @@ public sealed class ModrinthService
         return json.RootElement.GetProperty("hits").EnumerateArray().Select(hit => new ModrinthProject(
             hit.GetProperty("project_id").GetString() ?? "", hit.GetProperty("slug").GetString() ?? "",
             hit.GetProperty("title").GetString() ?? "Untitled", hit.GetProperty("description").GetString() ?? "",
-            hit.GetProperty("downloads").GetInt64(), hit.GetProperty("project_type").GetString() ?? "mod")).ToArray();
+            hit.GetProperty("downloads").GetInt64(), hit.GetProperty("project_type").GetString() ?? "mod",
+            hit.TryGetProperty("icon_url", out var icon) ? icon.GetString() ?? "" : "")).ToArray();
     }
 
     public async Task<IReadOnlyList<ModrinthVersionChoice>> GetCompatibleVersionsAsync(string projectId, string projectType, string loader, string gameVersion, CancellationToken cancellationToken = default)

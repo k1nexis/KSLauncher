@@ -68,8 +68,11 @@
 
       <!-- Описание действий починки -->
       <Border Grid.Row="3" Background="#121D18" BorderBrush="#25352C" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,16">
-        <TextBlock Text="✨ Починка проверит целостность библиотек, исключит повреждённые моды, докачает обязательные зависимости и восстановит работоспособность сборки." 
-                   FontSize="12" Foreground="#86EFAC" TextWrapping="Wrap" LineHeight="17"/>
+        <StackPanel>
+          <TextBlock Text="ВЫБЕРИ ДЕЙСТВИЕ" FontSize="11" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,6"/>
+          <ComboBox x:Name="RepairActionBox" MinHeight="34" Margin="0,0,0,7"/>
+          <TextBlock Text="Моды отключаются обратимо: файл перемещается в _disabled_mods. Без выбора лаунчер только восстановит файлы игры и недостающие обязательные библиотеки." FontSize="11.5" Foreground="#86EFAC" TextWrapping="Wrap"/>
+        </StackPanel>
       </Border>
 
       <!-- Кнопки управления -->
@@ -93,7 +96,7 @@
         </Button>
 
         <!-- Яркая неоновая кнопка "Починить сборку" -->
-        <Button x:Name="RepairButton" Content="🔧   Починить сборку" Padding="26,10" FontSize="14" FontWeight="Bold"
+        <Button x:Name="RepairButton" Content="🔧   Выполнить выбранное" Padding="26,10" FontSize="14" FontWeight="Bold"
                 Foreground="#FFFFFF" BorderThickness="0" Cursor="Hand" Click="Repair_Click">
           <Button.Template>
             <ControlTemplate TargetType="Button">

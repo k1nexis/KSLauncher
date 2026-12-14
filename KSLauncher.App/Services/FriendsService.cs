@@ -80,6 +80,15 @@ public sealed class FriendProfile
     }
 
     public string StatusColor => !Presence.IsOnline ? "#6B7B73" : (Presence.IsPlaying ? "#34D399" : "#38BDF8");
+    public string AvatarGlyph => string.IsNullOrWhiteSpace(Username) ? "✦" : Username.Trim()[0].ToString().ToUpperInvariant();
+    public string AvatarStart => AvatarPaletteFor(Username, false);
+    public string AvatarEnd => AvatarPaletteFor(Username, true);
+    public static string AvatarPaletteFor(string name, bool end)
+    {
+        string[][] colors = [["#F97316", "#DB2777"], ["#06B6D4", "#4F46E5"], ["#84CC16", "#0D9488"], ["#F43F5E", "#7C3AED"], ["#EAB308", "#EA580C"], ["#14B8A6", "#2563EB"]];
+        var i = (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(name ?? "") % (uint)colors.Length;
+        return colors[i][end ? 1 : 0];
+    }
 }
 
 public sealed class FriendRequestItem
@@ -90,6 +99,9 @@ public sealed class FriendRequestItem
     public string AccountSystem { get; set; } = "Offline";
     public bool IsOnline { get; set; }
     public long CreatedAt { get; set; }
+    public string AvatarGlyph => string.IsNullOrWhiteSpace(Username) ? "✦" : Username.Trim()[0].ToString().ToUpperInvariant();
+    public string AvatarStart => FriendProfile.AvatarPaletteFor(Username, false);
+    public string AvatarEnd => FriendProfile.AvatarPaletteFor(Username, true);
 
     public string SystemBadge => AccountSystem switch
     {

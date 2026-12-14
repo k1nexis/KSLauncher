@@ -152,11 +152,11 @@
           <Border Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="20" Padding="14,18" Margin="0,2,0,0">
             <StackPanel HorizontalAlignment="Center">
               <TextBlock Text="REALM MAP  /  КАРТА МИРОВ" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>
-              <Button x:Name="PortalHubButton" Width="178" Height="174" Margin="0,12,0,8" Background="Transparent" BorderThickness="0" Cursor="Hand" Click="GoHome_Click" ToolTip="Вернуться к карте миров">
-                <Grid Width="166" Height="166">
-                  <Ellipse Width="158" Height="158" Stroke="{DynamicResource Accent}" StrokeThickness="1" Opacity="0.5"/>
-                  <Ellipse Width="124" Height="124" Stroke="{DynamicResource Accent}" StrokeThickness="1.5" StrokeDashArray="2 3" Opacity="0.7"/>
-                  <Ellipse Width="88" Height="88" Stroke="{DynamicResource Accent}" StrokeThickness="2" Opacity="0.9"/>
+              <Button x:Name="PortalHubButton" Width="162" Height="160" Margin="0,12,0,8" Background="Transparent" BorderThickness="0" Cursor="Hand" Click="GoHome_Click" ToolTip="Вернуться к карте миров">
+                <Grid Width="150" Height="150">
+                  <Ellipse Width="144" Height="144" Stroke="{DynamicResource Accent}" StrokeThickness="1" Opacity="0.5"/>
+                  <Ellipse Width="116" Height="116" Stroke="{DynamicResource Accent}" StrokeThickness="1.5" StrokeDashArray="2 3" Opacity="0.7"/>
+                  <Ellipse Width="82" Height="82" Stroke="{DynamicResource Accent}" StrokeThickness="2" Opacity="0.9"/>
                   <Border Width="62" Height="62" CornerRadius="21" Background="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><Border.RenderTransform><RotateTransform Angle="45"/></Border.RenderTransform><TextBlock Text="KS" Foreground="#FFFFFF" FontSize="19" FontWeight="Black" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><RotateTransform Angle="-45"/></TextBlock.RenderTransform></TextBlock></Border>
                   <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="7" Padding="7,3" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,15"><TextBlock Text="HUB  /  06" FontSize="8" FontWeight="Bold" Foreground="{DynamicResource Accent}"/></Border>
                 </Grid>
@@ -196,7 +196,7 @@
 
       <!-- Верхний заголовок и кнопки управления окном -->
       <DockPanel Grid.Row="0" LastChildFill="False">
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock x:Name="PageTitle" Text="Обзор" FontSize="15" Foreground="{StaticResource Muted}" VerticalAlignment="Center" MouseLeftButtonDown="Window_DragMove"/><Button x:Name="PortalMapBackButton" Content="  ◈  Карта миров" Visibility="Collapsed" Background="{DynamicResource AccentSurfaceSoft}" BorderBrush="{DynamicResource SurfaceBorder}" Foreground="{DynamicResource Accent}" Padding="11,6" FontSize="12" Margin="16,0,0,0" Click="GoHome_Click" ToolTip="Вернуться к выбору раздела"/></StackPanel>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock x:Name="PageTitle" Text="Обзор" FontSize="15" Foreground="{StaticResource Muted}" VerticalAlignment="Center" MouseLeftButtonDown="Window_DragMove"/><Button x:Name="PortalMapBackButton" Content="  ◈  Карта миров (перейти обратно)" Visibility="Collapsed" Background="{DynamicResource AccentSurfaceSoft}" BorderBrush="{DynamicResource SurfaceBorder}" Foreground="{DynamicResource Accent}" Padding="14,9" FontSize="14" Margin="16,0,0,0" Click="GoHome_Click" ToolTip="Вернуться к карте миров"/></StackPanel>
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
           <Button Content="–" Style="{StaticResource CaptionButton}" ToolTip="Свернуть" Click="Minimize_Click"/>
           <Button Content="□" Style="{StaticResource CaptionButton}" ToolTip="Развернуть или восстановить" Click="Maximize_Click"/>
@@ -499,6 +499,18 @@
                 </StackPanel>
               </Border>
 
+              <Border Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="16" Padding="18" Margin="0,0,0,16">
+                <StackPanel>
+                  <TextBlock Text="✦  МАСТЕР СБОРКИ" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
+                  <TextBlock Text="Опиши настроение — соберём набор модов" FontSize="19" FontWeight="Bold" Margin="0,5,0,3"/>
+                  <TextBlock Text="Бесплатный подбор без ключа и подписки. Совместимые моды берутся из открытого каталога Modrinth." Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"/>
+                  <DockPanel>
+                    <Button x:Name="AiBuildButton" Content="✦  Подобрать сборку" Padding="15,9" Margin="10,0,0,0" DockPanel.Dock="Right" Click="AiBuild_Click"/>
+                    <TextBox x:Name="AiBuildPromptBox" MinHeight="38" VerticalContentAlignment="Center" Text="Приключения, магия и красивые биомы" ToolTip="Например: исследование, магия, красивый мир, высокий FPS"/>
+                  </DockPanel>
+                </StackPanel>
+              </Border>
+
               <!-- Список установленных и созданных сборок -->
               <DockPanel LastChildFill="False" Margin="2,0,0,10">
                 <TextBlock Text="УСТАНОВЛЕННЫЕ СБОРКИ" FontSize="13" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
@@ -644,12 +656,20 @@
                   <Border Background="#121917" BorderBrush="#26372D" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,8">
                     <Grid>
                       <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="62"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
                       <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
-                      <StackPanel VerticalAlignment="Center">
+                      <Border Grid.RowSpan="2" Width="50" Height="50" CornerRadius="16" Margin="0,0,12,0" VerticalAlignment="Top">
+                        <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="{Binding AvatarStart}" Offset="0"/><GradientStop Color="{Binding AvatarEnd}" Offset="1"/></LinearGradientBrush></Border.Background>
+                        <Grid>
+                          <TextBlock Text="{Binding AvatarGlyph}" FontSize="22" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Image Source="{Binding IconUrl}" Stretch="UniformToFill"/>
+                        </Grid>
+                      </Border>
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <DockPanel LastChildFill="False">
                           <!-- Изменён цвет заголовка на яркий белый -->
                           <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
@@ -679,11 +699,11 @@
                       </StackPanel>
 
                       <!-- Кнопка установки: без белого фона, с лёгким выделением в цвет темы и подписью RU/EN -->
-                      <Button Grid.Column="1" Grid.Row="0" Content="↗  Версии и детали" Padding="12,8" MinHeight="36" Margin="12,0,0,10"
+                      <Button Grid.Column="2" Grid.Row="0" Content="↗  Версии и детали" Padding="12,8" MinHeight="36" Margin="12,0,0,10"
                               Background="#17241D" BorderBrush="#344A3B" Foreground="#BFECD0"
                               VerticalAlignment="Top" HorizontalAlignment="Right" Click="ShowModDetails_Click"/>
 
-                      <Button Grid.Column="1" Grid.Row="1" Padding="14,8" MinHeight="42" Margin="12,0,0,0"
+                      <Button Grid.Column="2" Grid.Row="1" Padding="14,8" MinHeight="42" Margin="12,0,0,0"
                               Background="{DynamicResource AccentSurfaceSoft}" BorderBrush="{DynamicResource SurfaceBorder}"
                               ToolTip="Установить последнюю совместимую версию" VerticalAlignment="Bottom" Click="InstallMod_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -805,6 +825,8 @@
                     <TextBox x:Name="OfflineNameBox" Text="Steve" Width="240"/>
                     <Button Content="Сохранить ник" Margin="9,0,0,0" Click="SaveOffline_Click"/>
                   </DockPanel>
+                  <Button Content="🧵 Загрузить PNG-скин для офлайн-профиля" HorizontalAlignment="Left" Margin="0,10,0,0" Click="UploadOfflineSkin_Click"/>
+                  <TextBlock Text="PNG 64×64 или 64×32 · до 4 МБ. Файл применяется к этому нику в локальной игре и при запуске скинового профиля KS/Offline." Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 </StackPanel>
               </Border>
 
@@ -878,7 +900,9 @@
                     <TextBox x:Name="ElyWorkerUrlBox" Text="https://kslauncher-api.nerck522.workers.dev/" VerticalContentAlignment="Center" Padding="10,8"/>
                   </DockPanel>
                   <Button x:Name="ElyLoginButton" Content="➕  Добавить аккаунт Ely.by" HorizontalAlignment="Left" Background="{DynamicResource Accent}" Foreground="#101512" BorderBrush="{DynamicResource Accent}" Padding="18,10" Click="ElyLogin_Click"/>
+                  <Button Content="🌐  Открыть загрузку скина Ely.by" HorizontalAlignment="Left" Margin="0,9,0,0" Click="OpenElySkinSite_Click" ToolTip="Откроется официальный сайт Ely.by"/>
                   <TextBlock x:Name="ElyStatusText" Text="Укажите Worker URL и нажмите «Войти через Ely.by»" Foreground="{StaticResource Muted}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                  <TextBlock Text="В игре Ely.by-скины видны через систему Ely.by; для других игроков на сервере также нужна поддержка этой системы." Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,7,0,0"/>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -903,7 +927,7 @@
                     <DockPanel LastChildFill="False">
                       <TextBlock Text="ОБНОВЛЕНИЕ ЛАУНЧЕРА" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                       <Border Background="#1A2D23" BorderBrush="#2F4C3B" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Версия v0.4.7" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
+                        <TextBlock Text="Версия v0.4.8" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
                       </Border>
                     </DockPanel>
                     <TextBlock x:Name="UpdateStatusText" Text="Обновляйте лаунчер в 1 клик прямо из настроек без необходимости повторно скачивать установщик." 
@@ -1038,6 +1062,7 @@
                     <Border x:Name="AccentPreview" Height="34" CornerRadius="8" Background="{DynamicResource Accent}"/>
                     <WrapPanel Margin="0,10,0,0">
                       <Button Content="Применить" MinWidth="120" Padding="20,9" Click="ApplyTheme_Click"/>
+                      <Button Content="🎲  Случайная палитра" Padding="14,9" Margin="8,0,0,0" Click="RandomAccentPalette_Click" ToolTip="Применить новую яркую пару цветов"/>
                       <TextBlock x:Name="AccentApplyStatus" Text="Изменения вступят в силу после применения" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
                     </WrapPanel>
                   </StackPanel>
@@ -1165,7 +1190,7 @@
                           <Border Padding="14,12" Margin="0,0,0,6">
                             <DockPanel LastChildFill="False">
                               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse Width="10" Height="10" Fill="{Binding StatusColor}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                <Border Width="36" Height="36" CornerRadius="13" Margin="0,0,12,0" VerticalAlignment="Center"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="{Binding AvatarStart}" Offset="0"/><GradientStop Color="{Binding AvatarEnd}" Offset="1"/></LinearGradientBrush></Border.Background><TextBlock Text="{Binding AvatarGlyph}" FontSize="16" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                                 <StackPanel>
                                   <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{Binding Username}" FontSize="15" FontWeight="Bold"/>
@@ -1201,7 +1226,7 @@
                           <Border Padding="14,12" Margin="0,0,0,6">
                             <DockPanel LastChildFill="False">
                               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse Width="10" Height="10" Fill="{Binding StatusColor}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                <Border Width="36" Height="36" CornerRadius="13" Margin="0,0,12,0" VerticalAlignment="Center"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="{Binding AvatarStart}" Offset="0"/><GradientStop Color="{Binding AvatarEnd}" Offset="1"/></LinearGradientBrush></Border.Background><TextBlock Text="{Binding AvatarGlyph}" FontSize="16" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                                 <StackPanel>
                                   <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{Binding Username}" FontSize="15" FontWeight="Bold"/>
@@ -1236,7 +1261,7 @@
                           <Border Padding="14,12" Margin="0,0,0,6">
                             <DockPanel LastChildFill="False">
                               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse Width="10" Height="10" Fill="{Binding StatusColor}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                <Border Width="36" Height="36" CornerRadius="13" Margin="0,0,12,0" VerticalAlignment="Center"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="{Binding AvatarStart}" Offset="0"/><GradientStop Color="{Binding AvatarEnd}" Offset="1"/></LinearGradientBrush></Border.Background><TextBlock Text="{Binding AvatarGlyph}" FontSize="16" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                                 <StackPanel>
                                   <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{Binding Username}" FontSize="15" FontWeight="Bold"/>
