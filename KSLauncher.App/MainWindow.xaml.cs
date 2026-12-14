@@ -77,7 +77,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.4.5";
+    private const string CurrentVersion = "0.4.6";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -228,7 +228,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.5");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.6");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -1736,7 +1736,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.5");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.6");
 
             foreach (var jar in jars)
             {
@@ -2898,15 +2898,7 @@ del ""%~f0"" >nul 2>&1
         {
             LocalizationService.ApplyVisualOnly(this, _gameLanguage);
         }), System.Windows.Threading.DispatcherPriority.Loaded);
-        var buttons = new[] { NavHomeButton, NavLibraryButton, NavModsButton, NavAccountsButton, NavSettingsButton, NavFriendsButton, NavServersButton };
-        for (var i = 0; i < buttons.Length; i++)
-        {
-            if (buttons[i] is not { } button) continue;
-            var selected = i == MainTabs.SelectedIndex;
-            button.Background = selected ? new SolidColorBrush(Color.FromRgb(28, 41, 35)) : Brushes.Transparent;
-            button.BorderBrush = selected ? new SolidColorBrush(Color.FromRgb(28, 41, 35)) : Brushes.Transparent;
-            button.SetResourceReference(Control.ForegroundProperty, selected ? "Accent" : "Muted");
-        }
+        RefreshNavigationTileStyles();
         if (MainTabs.SelectedIndex == 1) LoadLibraryInstances();
         if (MainTabs.SelectedIndex == 2)
         {
@@ -2926,6 +2918,29 @@ del ""%~f0"" >nul 2>&1
     {
         if (e.ClickCount == 2) { ToggleMaximize(); return; }
         if (e.LeftButton == MouseButtonState.Pressed) DragMove();
+    }
+
+    private void NavigationTile_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is Button button && int.TryParse(button.Tag?.ToString(), out var index) && index >= 0 && index < MainTabs.Items.Count)
+        {
+            NavigateTo(index);
+            e.Handled = true;
+        }
+    }
+
+    private void RefreshNavigationTileStyles()
+    {
+        if (MainTabs is null) return;
+        var buttons = new[] { NavHomeButton, NavLibraryButton, NavModsButton, NavAccountsButton, NavSettingsButton, NavFriendsButton, NavServersButton };
+        for (var i = 0; i < buttons.Length; i++)
+        {
+            var button = buttons[i];
+            if (button is null) continue;
+            var selected = i == MainTabs.SelectedIndex;
+            button.SetResourceReference(Control.BackgroundProperty, selected ? "NavSelectedSurface" : "NavTileSurface");
+            button.SetResourceReference(Control.BorderBrushProperty, selected ? "Accent" : "SurfaceBorder");
+        }
     }
 
     private void RamSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -3338,11 +3353,16 @@ del ""%~f0"" >nul 2>&1
         Resources["SurfaceBorder"] = border;
         Resources["AccentSurfaceSoft"] = new SolidColorBrush(TintSurface(Color.FromRgb(22, 32, 36), surfaceAccent, 0.34, 235));
         Resources["AccentSurfaceHover"] = new SolidColorBrush(TintSurface(Color.FromRgb(28, 42, 46), surfaceAccent, 0.45, 248));
+        Resources["NavTileSurface"] = new SolidColorBrush(Color.FromArgb(0xB5, 12, 18, 27));
+        Resources["NavSelectedSurface"] = _gradientAccent
+            ? new LinearGradientBrush(Color.FromArgb(0x58, primary.R, primary.G, primary.B), Color.FromArgb(0x58, secondary.R, secondary.G, secondary.B), 0)
+            : new SolidColorBrush(Color.FromArgb(0x58, primary.R, primary.G, primary.B));
         Background = surfaceBase;
         BackgroundScrim.Background = new SolidColorBrush(TintSurface(Color.FromRgb(10, 14, 16), surfaceAccent, 0.30));
         Resources["LogoAccent"] = new SolidColorBrush(primary);
         Resources["LogoSecondary"] = new SolidColorBrush(secondary);
         UpdateLauncherIcon(primary, secondary);
+        RefreshNavigationTileStyles();
         UpdateFxHost();
     }
 
@@ -3612,8 +3632,8 @@ del ""%~f0"" >nul 2>&1
             $"{sortedFriends.Count} friends • {onlineCount} online");
         if (NavFriendsButton != null)
         {
-            var navBase = LocalizationService.T(_gameLanguage, "👥    Друзья", "👥    Friends");
-            NavFriendsButton.Content = incoming.Count > 0 ? $"{navBase} ({incoming.Count})" : navBase;
+            NavFriendsCountText.Text = incoming.Count.ToString();
+            NavFriendsCountBadge.Visibility = incoming.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         SetFriendsSubTab(_friendsSubTabIndex);

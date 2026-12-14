@@ -36,6 +36,18 @@
       <Setter Property="Foreground" Value="#F4F7F5"/><Setter Property="Background" Value="#18221F"/><Setter Property="BorderBrush" Value="#293630"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="16,11"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="14"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="Background" Value="#24332B"/><Setter TargetName="Chrome" Property="BorderBrush" Value="#50634F"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="Chrome" Property="Opacity" Value="0.78"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="Chrome" Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
+    <Style x:Key="NavigationTileStyle" TargetType="Button">
+      <Setter Property="Foreground" Value="#F4F7F5"/><Setter Property="Background" Value="#B20D141C"/><Setter Property="BorderBrush" Value="#3B4655"/>
+      <Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="3"/><Setter Property="Margin" Value="3"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="TileChrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TileChrome" Property="Background" Value="{DynamicResource AccentSurfaceHover}"/><Setter TargetName="TileChrome" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="TileChrome" Property="Opacity" Value="0.78"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="TileChrome" Property="Opacity" Value="0.5"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style TargetType="TextBox">
       <Setter Property="Foreground" Value="#F4F7F5"/><Setter Property="Background" Value="#0E1412"/><Setter Property="BorderBrush" Value="#293630"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="12,10"/><Setter Property="FontSize" Value="14"/><Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
       <Setter Property="Template">
@@ -124,7 +136,7 @@
     <Border Grid.Column="0" Panel.ZIndex="1" Background="{DynamicResource SidebarSurface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="0,0,1,0">
       <DockPanel Margin="20">
         <StackPanel DockPanel.Dock="Top">
-          <StackPanel Orientation="Horizontal" Margin="0,7,0,32">
+          <StackPanel Orientation="Horizontal" Margin="0,7,0,18">
             <Border x:Name="LauncherLogo" Width="52" Height="50" CornerRadius="13" Background="{DynamicResource Accent}">
               <Grid VerticalAlignment="Center" HorizontalAlignment="Center">
                 <TextBlock Text="KS" Foreground="#000000" Opacity="0.35" FontSize="24" FontWeight="Black" Margin="0,2,0,0" HorizontalAlignment="Center"/>
@@ -137,21 +149,40 @@
             </StackPanel>
           </StackPanel>
 
-          <TextBlock Text="РАЗДЕЛЫ" FontSize="12" Foreground="{StaticResource Muted}" Margin="8,0,0,11"/>
-          <Button x:Name="NavHomeButton" Content="⌂    Главная" HorizontalContentAlignment="Left" FontSize="14" Background="#1C2923" BorderBrush="#1C2923" Margin="0,0,0,6" Click="GoHome_Click"/>
-          <Button x:Name="NavLibraryButton" Content="▦    Библиотека" HorizontalContentAlignment="Left" FontSize="14" BorderBrush="Transparent" Background="Transparent" Margin="0,0,0,6" Click="Library_Click"/>
-          <Button x:Name="NavModsButton" Content="⌘    Моды и ресурсы" HorizontalContentAlignment="Left" FontSize="14" BorderBrush="Transparent" Background="Transparent" Margin="0,0,0,6" Click="Mods_Click"/>
-          <Button x:Name="NavAccountsButton" Content="◉    Аккаунты" HorizontalContentAlignment="Left" FontSize="14" BorderBrush="Transparent" Background="Transparent" Margin="0,0,0,6" Click="Accounts_Click"/>
-          <Button x:Name="NavSettingsButton" Content="⚙    Настройки" HorizontalContentAlignment="Left" FontSize="14" BorderBrush="Transparent" Background="Transparent" Margin="0,0,0,6" Click="Settings_Click"/>
-          <Button x:Name="NavFriendsButton" Content="👥    Друзья" HorizontalContentAlignment="Left" FontSize="14" BorderBrush="Transparent" Background="Transparent" Margin="0,0,0,6" Click="Friends_Click"/>
-          <Button x:Name="NavServersButton" Content="🖥    Серверы" HorizontalContentAlignment="Left" FontSize="14" BorderBrush="Transparent" Background="Transparent" Margin="0,0,0,6" Click="Servers_Click"/>
+          <DockPanel Margin="5,0,4,9" LastChildFill="False">
+            <TextBlock Text="БЫСТРЫЙ ДОСТУП" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+            <TextBlock Text="2× ОТКРЫТЬ" FontSize="9" Foreground="{StaticResource Muted}" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+          </DockPanel>
+          <UniformGrid Columns="2" Margin="-3,0,-3,0">
+            <Button x:Name="NavHomeButton" Tag="0" Style="{StaticResource NavigationTileStyle}" ToolTip="Главная · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
+              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="⌂" Foreground="#FFFFFF" FontSize="25" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Главная" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+            </Button>
+            <Button x:Name="NavLibraryButton" Tag="1" Style="{StaticResource NavigationTileStyle}" ToolTip="Библиотека · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
+              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="▤" Foreground="#FFFFFF" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Библиотека" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+            </Button>
+            <Button x:Name="NavModsButton" Tag="2" Style="{StaticResource NavigationTileStyle}" ToolTip="Моды · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
+              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="✦" Foreground="#FFFFFF" FontSize="23" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Моды" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+            </Button>
+            <Button x:Name="NavAccountsButton" Tag="3" Style="{StaticResource NavigationTileStyle}" ToolTip="Аккаунты · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
+              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="◉" Foreground="#FFFFFF" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Аккаунты" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+            </Button>
+            <Button x:Name="NavSettingsButton" Tag="4" Style="{StaticResource NavigationTileStyle}" ToolTip="Настройки · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
+              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="⚙" Foreground="#FFFFFF" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Настройки" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+            </Button>
+            <Button x:Name="NavFriendsButton" Tag="5" Style="{StaticResource NavigationTileStyle}" ToolTip="Друзья · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
+              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="♟" Foreground="#FFFFFF" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><Border x:Name="NavFriendsCountBadge" Grid.Row="0" MinWidth="16" Height="16" CornerRadius="8" Background="{DynamicResource Accent}" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"><TextBlock x:Name="NavFriendsCountText" Text="0" FontSize="9" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,0"/></Border><TextBlock Grid.Row="1" Text="Друзья" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+            </Button>
+            <Button x:Name="NavServersButton" Tag="6" Style="{StaticResource NavigationTileStyle}" ToolTip="Серверы · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
+              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="▥" Foreground="#FFFFFF" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Серверы" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+            </Button>
+          </UniformGrid>
         </StackPanel>
 
-        <Border DockPanel.Dock="Bottom" Background="#18211E" BorderBrush="#25352C" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,4">
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,4">
           <StackPanel>
             <DockPanel LastChildFill="False" Margin="0,0,0,6">
               <TextBlock Text="АКТИВНЫЙ ПРОФИЛЬ" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
-              <Button Content="⚙ Настроить" Padding="6,2" FontSize="10" FontWeight="SemiBold" Background="#24332B" Foreground="{DynamicResource Accent}" BorderThickness="0" Cursor="Hand" DockPanel.Dock="Right" Click="SidebarProfile_Click" ToolTip="Управление аккаунтами и вход"/>
+              <Button Content="⚙ Настроить" Padding="6,2" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource AccentSurfaceSoft}" Foreground="{DynamicResource Accent}" BorderThickness="0" Cursor="Hand" DockPanel.Dock="Right" Click="SidebarProfile_Click" ToolTip="Управление аккаунтами и вход"/>
             </DockPanel>
 
             <!-- Быстрый выбор любого аккаунта прямо из боковой панели -->
@@ -866,7 +897,7 @@
                     <DockPanel LastChildFill="False">
                       <TextBlock Text="ОБНОВЛЕНИЕ ЛАУНЧЕРА" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                       <Border Background="#1A2D23" BorderBrush="#2F4C3B" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Версия v0.4.5" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
+                        <TextBlock Text="Версия v0.4.6" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
                       </Border>
                     </DockPanel>
                     <TextBlock x:Name="UpdateStatusText" Text="Обновляйте лаунчер в 1 клик прямо из настроек без необходимости повторно скачивать установщик." 
