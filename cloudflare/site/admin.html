@@ -681,6 +681,7 @@
       </div>
       <button id="loginBtn" class="btn" style="width:100%;margin-top:8px;" onclick="login()">🔐 Войти в управление</button>
       <div id="authError" style="color:var(--rose);font-size:12px;font-weight:600;margin-top:14px;display:none;"></div>
+      <div id="authApiStatus" role="status" style="color:var(--text-dim);font-size:11px;margin-top:9px;">Проверяю связь с сервером авторизации…</div>
       <div style="color:var(--text-dim);font-size:11px;margin-top:14px;">Серверная авторизация Cloudflare Worker · Защита от перебора (лимит 5 попыток / 15 мин)</div>
     </div>
   </div>
@@ -1201,6 +1202,23 @@
       }
     }
 
+    async function checkAdminApiHealth() {
+      const status = document.getElementById("authApiStatus");
+      if (!status) return false;
+      try {
+        const response = await fetch(`${API_BASE}/v1/health`, { method: "GET", cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        status.textContent = "Сервер авторизации доступен";
+        status.style.color = "var(--emerald)";
+        return true;
+      } catch (error) {
+        console.warn("Admin API health check failed", error);
+        status.textContent = "Сервер авторизации сейчас недоступен из этого браузера";
+        status.style.color = "var(--rose)";
+        return false;
+      }
+    }
+
     async function login() {
       const raw = document.getElementById("adminKeyInput").value || "";
       const val = raw.replace(/[\u200B-\u200D\uFEFF\u00A0\r\n\t]/g, '').trim();
@@ -1237,9 +1255,13 @@
             err.style.display = "block";
           }
         }
-      } catch {
+      } catch (error) {
+        console.warn("Admin login request failed", error);
+        const apiReachable = await checkAdminApiHealth();
         if (err) {
-          err.textContent = "Не удалось связаться с сервером авторизации.";
+          err.textContent = apiReachable
+            ? "Worker отвечает, но запрос входа не прошёл. Проверьте, что открыта официальная страница KS Launcher, и отключите блокировщик для неё."
+            : "Не удалось связаться с сервером авторизации. Проверьте интернет и попробуйте позже.";
           err.style.display = "block";
         }
       } finally {
@@ -2245,6 +2267,7 @@
     }
 
     checkAuth();
+    checkAdminApiHealth();
   </script>
 </body>
 </html>

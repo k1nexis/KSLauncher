@@ -436,7 +436,16 @@ export default {
       'https://kslauncher.pages.dev',
       'https://k1nexis.github.io'
     ].filter(Boolean));
-    const isAllowedOrigin = !!(origin && allowedOrigins.has(origin));
+    let isAllowedOrigin = !!(origin && allowedOrigins.has(origin));
+    if (origin && !isAllowedOrigin) {
+      try {
+        const parsedOrigin = new URL(origin);
+        // Allow HTTPS preview URLs issued by this Pages project, while keeping
+        // unrelated origins outside the API's browser access list.
+        isAllowedOrigin = parsedOrigin.protocol === 'https:' &&
+          parsedOrigin.hostname.endsWith('.kslauncher.pages.dev');
+      } catch { /* invalid Origin header remains disallowed */ }
+    }
     const headers = {
       'access-control-allow-origin': isAllowedOrigin && origin ? origin : (env.ALLOWED_ORIGIN || 'https://kslauncher.pages.dev'),
       'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',

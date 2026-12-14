@@ -881,6 +881,26 @@
     @media (max-width:700px) { .hero { border-radius:18px!important; } }
     @media (prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; transition-duration:.01ms!important; } }
   </style>
+  <script>try { document.documentElement.dataset.siteTheme = localStorage.getItem('ks_site_theme') || 'light'; } catch { document.documentElement.dataset.siteTheme = 'light'; }</script>
+  <style id="ks-site-theme-selector">
+    .site-theme-choice { display:inline-flex; align-items:center; gap:4px; margin:0 0 18px; padding:4px; border:1px solid #e2e7ef; border-radius:11px; background:#f5f7fb; }
+    .site-theme-choice button { border:1px solid transparent; border-radius:8px; padding:8px 11px; background:transparent; color:#667085; font:600 12px Inter,"Segoe UI",sans-serif; cursor:pointer; }
+    .site-theme-choice button[aria-pressed="true"] { background:#fff; border-color:#dce3f2; color:#243b7b; box-shadow:0 1px 3px rgba(16,24,40,.08); }
+    html[data-site-theme="dark"] { color-scheme:dark; --ink:#edf2fa; --muted:#a5b0c2; --paper:#10141d; --panel:#191f2b; --line:#30394a; --blue:#8ba5ff; --blue-dark:#718fee; }
+    html[data-site-theme="dark"] body { background:#10141d!important; color:#edf2fa!important; }
+    html[data-site-theme="dark"] header, html[data-site-theme="dark"] footer { background:#171d28!important; border-color:#30394a!important; color:#aab5c6!important; }
+    html[data-site-theme="dark"] .brand-name, html[data-site-theme="dark"] .nav-link, html[data-site-theme="dark"] .header-actions, html[data-site-theme="dark"] .hero-title, html[data-site-theme="dark"] .section-title, html[data-site-theme="dark"] .card-title, html[data-site-theme="dark"] .download-title, html[data-site-theme="dark"] .cabinet-title { color:#edf2fa!important; }
+    html[data-site-theme="dark"] .brand-tag, html[data-site-theme="dark"] .card-tag { background:#222b3b!important; color:#a9bbff!important; border-color:#35435d!important; }
+    html[data-site-theme="dark"] .hero { background:linear-gradient(135deg,#1a2230 0%,#171d2a 100%)!important; border-color:#30394a!important; box-shadow:0 18px 50px rgba(0,0,0,.22)!important; }
+    html[data-site-theme="dark"] .hero-title span, html[data-site-theme="dark"] .hero-kicker, html[data-site-theme="dark"] .section-kicker { color:#91a9ff!important; -webkit-text-fill-color:#91a9ff!important; }
+    html[data-site-theme="dark"] .feature-card, html[data-site-theme="dark"] .download-panel, html[data-site-theme="dark"] .cabinet-card, html[data-site-theme="dark"] .auth-card, html[data-site-theme="dark"] .account-card, html[data-site-theme="dark"] .download-card { background:#191f2b!important; color:#edf2fa!important; border-color:#30394a!important; box-shadow:0 8px 24px rgba(0,0,0,.22)!important; }
+    html[data-site-theme="dark"] .hero-desc, html[data-site-theme="dark"] .card-desc, html[data-site-theme="dark"] .section-desc, html[data-site-theme="dark"] .card-subtitle-jp { color:#a5b0c2!important; }
+    html[data-site-theme="dark"] input, html[data-site-theme="dark"] select, html[data-site-theme="dark"] textarea { background:#111722!important; color:#edf2fa!important; border-color:#384356!important; }
+    html[data-site-theme="dark"] .btn-hero-secondary { background:#202736!important; color:#edf2fa!important; border-color:#384356!important; }
+    html[data-site-theme="dark"] .site-theme-choice { background:#111722; border-color:#30394a; }
+    html[data-site-theme="dark"] .site-theme-choice button { color:#abb5c6; }
+    html[data-site-theme="dark"] .site-theme-choice button[aria-pressed="true"] { color:#fff; background:#29344d; border-color:#52658b; box-shadow:none; }
+  </style>
 </head>
 <body>
 
@@ -1144,6 +1164,10 @@
       
       <!-- Карточка входа/регистрации -->
       <div id="authCard">
+        <div class="site-theme-choice" role="group" aria-label="Тема сайта">
+          <button id="siteDarkTheme" type="button" aria-pressed="false" onclick="setSiteTheme('dark')">◐ Тёмная</button>
+          <button id="siteLightTheme" type="button" aria-pressed="false" onclick="setSiteTheme('light')">☼ Светлая</button>
+        </div>
         <div class="auth-tabs">
           <button type="button" class="auth-tab-btn active" id="registerTab" onclick="setMode('register')">Регистрация</button>
           <button type="button" class="auth-tab-btn" id="loginTab" onclick="setMode('login')">Вход в аккаунт</button>
@@ -1272,6 +1296,14 @@
   <script src="./config.js"></script>
   <script>
     const $ = id => document.getElementById(id);
+    function setSiteTheme(theme) {
+      const selected = theme === 'dark' ? 'dark' : 'light';
+      document.documentElement.dataset.siteTheme = selected;
+      try { localStorage.setItem('ks_site_theme', selected); } catch {}
+      $('siteDarkTheme')?.setAttribute('aria-pressed', String(selected === 'dark'));
+      $('siteLightTheme')?.setAttribute('aria-pressed', String(selected === 'light'));
+    }
+    setSiteTheme(document.documentElement.dataset.siteTheme || 'light');
     let mode = 'register';
     let websiteToken = localStorage.getItem('ks.token') || null;
     let currentLang = localStorage.getItem('ks.lang') || 'ru';
