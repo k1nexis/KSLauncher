@@ -12,7 +12,7 @@
   <meta name="keywords" content="minecraft launcher, лаунчер майнкрафт, скачать майнкрафт, ks launcher, скачать лаунчер майнкрафт, майнкрафт с модами, forge, fabric, neoforge, quilt, скины майнкрафт, бесплатный лаунчер">
   <meta name="author" content="KS Launcher Team">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
-  <meta name="theme-color" content="#7c3aed">
+  <meta name="theme-color" content="#f5f7fb">
 
   <link rel="canonical" href="https://kslauncher.pages.dev/">
   <link rel="alternate" hreflang="ru" href="https://kslauncher.pages.dev/">
@@ -63,7 +63,7 @@
         "url": "https://kslauncher.pages.dev/",
         "image": "https://kslauncher.pages.dev/og-image.png",
         "downloadUrl": "https://kslauncher.pages.dev/KSLauncherInstaller.exe",
-        "softwareVersion": "0.5.3",
+        "softwareVersion": "0.5.4",
         "author": {
           "@type": "Organization",
           "name": "KS Launcher Team",
@@ -857,6 +857,30 @@
       .cosmetics-panel-grid { grid-template-columns: 1fr; }
     }
   </style>
+  <style id="ks-professional-theme">
+    :root { --ink:#172033; --muted:#667085; --paper:#f5f7fb; --panel:#fff; --line:#e4e8f0; --blue:#3156d9; --blue-dark:#2444b8; }
+    html { background:var(--paper); scroll-behavior:smooth; }
+    body { background:var(--paper)!important; color:var(--ink)!important; font-family:Inter,"Segoe UI",sans-serif!important; }
+    body::before, body::after { opacity:.08!important; }
+    header, .site-header { background:rgba(255,255,255,.94)!important; border-bottom:1px solid var(--line)!important; box-shadow:0 2px 12px rgba(16,24,40,.04)!important; backdrop-filter:blur(14px); }
+    .brand-name,.nav-link,.header-actions,.hero-title,.section-title,.card-title,.download-title,.cabinet-title { color:var(--ink)!important; text-shadow:none!important; }
+    .brand-tag { background:#eef2ff!important; color:var(--blue)!important; border:1px solid #dce4ff!important; }
+    .hero { background:linear-gradient(135deg,#fff 0%,#f2f5ff 100%)!important; border:1px solid var(--line)!important; border-radius:28px!important; box-shadow:0 18px 50px rgba(24,39,75,.07)!important; }
+    .hero-title span,.hero-kicker,.section-kicker { background:none!important; color:var(--blue)!important; -webkit-text-fill-color:var(--blue)!important; text-shadow:none!important; }
+    .hero-desc,.card-desc,.section-desc,.card-subtitle-jp { color:var(--muted)!important; }
+    .feature-card,.download-panel,.cabinet-card,.auth-card,.account-card,.download-card { background:var(--panel)!important; color:var(--ink)!important; border:1px solid var(--line)!important; box-shadow:0 8px 24px rgba(16,24,40,.055)!important; }
+    .feature-card:hover { transform:translateY(-3px)!important; border-color:#cbd5f4!important; box-shadow:0 14px 30px rgba(24,39,75,.1)!important; }
+    .card-watermark-num { color:#eff2f8!important; text-shadow:none!important; }
+    .card-tag { background:#f1f4fa!important; color:var(--blue)!important; border:1px solid #e1e7f3!important; }
+    .btn-glow,.btn-hero-primary,button[type=submit] { background:var(--blue)!important; color:white!important; border:1px solid var(--blue)!important; box-shadow:none!important; text-shadow:none!important; }
+    .btn-glow:hover,.btn-hero-primary:hover,button[type=submit]:hover { background:var(--blue-dark)!important; }
+    .btn-hero-secondary { background:#fff!important; color:var(--ink)!important; border:1px solid var(--line)!important; box-shadow:none!important; }
+    input,select,textarea { background:#fff!important; color:var(--ink)!important; border:1px solid #d8deea!important; box-shadow:none!important; }
+    footer,.site-footer { background:#fff!important; color:var(--muted)!important; border-top:1px solid var(--line)!important; }
+    a { text-decoration-thickness:1px; text-underline-offset:3px; }
+    @media (max-width:700px) { .hero { border-radius:18px!important; } }
+    @media (prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; transition-duration:.01ms!important; } }
+  </style>
 </head>
 <body>
 
@@ -868,7 +892,7 @@
     <a href="#" class="brand">
       <img src="./favicon.svg" alt="KS" class="brand-icon">
       <span class="brand-name">KS Launcher</span>
-      <span class="brand-tag">v0.5.3</span>
+      <span class="brand-tag">v0.5.4</span>
     </a>
 
     <nav id="mainNav">
@@ -884,7 +908,7 @@
         <button type="button" class="lang-btn active" id="btnRu">RU</button>
         <button type="button" class="lang-btn" id="btnEn">EN</button>
       </div>
-      <a href="./KSLauncherInstaller.exe?v=20261214k" download="KSLauncherInstaller.exe" class="btn-glow" id="headerDlBtn">
+      <a href="./KSLauncherInstaller.exe?v=20261214l" download="KSLauncherInstaller.exe" class="btn-glow" id="headerDlBtn">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:4px;" aria-hidden="true">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
           <polyline points="7 10 12 15 17 10"></polyline>
@@ -918,7 +942,7 @@
       </p>
 
       <div class="hero-cta-group">
-        <a href="./KSLauncherInstaller.exe?v=20261214k" download="KSLauncherInstaller.exe" class="btn-hero-primary" id="heroDownloadBtn">
+        <a href="./KSLauncherInstaller.exe?v=20261214l" download="KSLauncherInstaller.exe" class="btn-hero-primary" id="heroDownloadBtn">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
@@ -1074,7 +1098,7 @@
         </div>
 
         <div style="margin-top:24px;">
-          <a class="btn-hero-primary" id="downloadButton" href="./KSLauncherInstaller.exe?v=20261214k" download="KSLauncherInstaller.exe" style="padding:18px 44px;font-size:18px;">
+          <a class="btn-hero-primary" id="downloadButton" href="./KSLauncherInstaller.exe?v=20261214l" download="KSLauncherInstaller.exe" style="padding:18px 44px;font-size:18px;">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="7 10 12 15 17 10"></polyline>
@@ -1094,7 +1118,7 @@
       <div class="dl-info-box">
         <div class="dl-info-row">
           <span style="color:var(--text-dim);" id="lblVersion">Версия:</span>
-          <span style="color:#fff;font-weight:700;">v0.5.3 — плитки источников и ядер, поиск с иконкой</span>
+          <span style="color:#fff;font-weight:700;">v0.5.4 — универсальный подбор модов и обновлённый дизайн сайта</span>
         </div>
         <div class="dl-info-row">
           <span style="color:var(--text-dim);" id="lblSize">Размер файла:</span>

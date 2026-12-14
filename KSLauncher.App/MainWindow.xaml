@@ -449,67 +449,76 @@
                 </Grid>
               </Border>
 
-              <!-- Форма создания новой версии с выбором модов -->
-              <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="16" Padding="20" Margin="0,0,0,20">
-                <StackPanel>
-                  <TextBlock Text="Создать новую версию или сборку" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
-                  <TextBlock Text="Задайте название сборки, выберите версию Minecraft, загрузчик и отметьте нужные моды — все обязательные зависимости скачаются автоматически!" Foreground="{StaticResource Muted}" Margin="0,4,0,14" FontSize="13"/>
+              <!-- Редактор сборки: ручной режим или выезжающая справа ИИ-панель -->
+              <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="16" Padding="18" Margin="0,0,0,20">
+                <Grid x:Name="BuildEditorColumns">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="0*"/></Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
-                  <WrapPanel VerticalAlignment="Center">
-                    <StackPanel Margin="0,0,12,0">
-                      <TextBlock Text="Название сборки" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,5"/>
-                      <TextBox x:Name="NewInstanceNameBox" Text="Моя сборка" Width="220"/>
-                    </StackPanel>
-
-                    <StackPanel Margin="0,0,12,0">
-                      <TextBlock Text="Версия Minecraft" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,5"/>
-                      <ComboBox x:Name="NewInstanceVersionBox" Width="160" DisplayMemberPath="Id"/>
-                    </StackPanel>
-
-                    <StackPanel Margin="0,0,12,0">
-                      <TextBlock Text="Загрузчик" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,5"/>
-                      <ComboBox x:Name="NewInstanceLoaderBox" Width="140" SelectedIndex="1">
-                        <ComboBoxItem Content="Vanilla" Tag="vanilla"/>
-                        <ComboBoxItem Content="Fabric" Tag="fabric"/>
-                        <ComboBoxItem Content="Forge" Tag="forge"/>
-                        <ComboBoxItem Content="NeoForge" Tag="neoforge"/>
-                        <ComboBoxItem Content="Quilt" Tag="quilt"/>
-                      </ComboBox>
-                    </StackPanel>
-
-                    <Button x:Name="CreateInstanceButton" Content="➕   Создать сборку" Background="{DynamicResource Accent}" Foreground="#101512" BorderBrush="{DynamicResource Accent}" Padding="18,10" VerticalAlignment="Bottom" Click="CreateInstance_Click"/>
-                  </WrapPanel>
-
-                  <!-- Блок добавления популярных модов в сборку с автозагрузкой зависимостей -->
-                  <Border Background="#0C1411" BorderBrush="#1C2D24" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,16,0,0">
+                  <Grid Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel>
-                      <DockPanel LastChildFill="False">
-                        <TextBlock Text="🧩 Добавить моды в сборку (скачиваются вместе со всеми зависимостями):" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" FontSize="13"/>
-                        <TextBlock Text="Зависимости загружаются автоматически" Foreground="{StaticResource Muted}" FontSize="12" DockPanel.Dock="Right"/>
-                      </DockPanel>
+                      <TextBlock Text="Создать сборку" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
+                      <TextBlock Text="Выбери способ, задай версию и загрузчик. ИИ подберёт моды из Modrinth и CurseForge." Foreground="{StaticResource Muted}" Margin="0,4,12,0" FontSize="12" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button x:Name="BuildModeManualButton" Content="✎  Вручную" Padding="13,9" Margin="0,0,8,0" Background="{DynamicResource Accent}" Foreground="#101512" BorderBrush="{DynamicResource Accent}" Click="BuildModeManual_Click"/>
+                      <Button x:Name="BuildModeAiButton" Content="✦  С помощью ИИ" Padding="13,9" Background="{DynamicResource AccentSurfaceSoft}" Foreground="#F4F7F5" BorderBrush="{DynamicResource SurfaceBorder}" Click="BuildModeAi_Click"/>
+                    </StackPanel>
+                  </Grid>
 
-                      <WrapPanel Margin="0,10,0,0">
-                        <CheckBox x:Name="ChkModFabricApi" Content="Fabric API" IsChecked="True" Margin="0,0,16,8" ToolTip="Базовая библиотека для работы модов Fabric"/>
-                        <CheckBox x:Name="ChkModSodium" Content="Sodium / Оптимизация FPS" IsChecked="True" Margin="0,0,16,8" ToolTip="Мощный оптимизатор рендеринга"/>
-                        <CheckBox x:Name="ChkModIris" Content="Iris Shaders" Margin="0,0,16,8" ToolTip="Поддержка современных шейдеров"/>
-                        <CheckBox x:Name="ChkModFerriteCore" Content="FerriteCore (память)" IsChecked="True" Margin="0,0,16,8" ToolTip="Снижает потребление оперативной памяти"/>
-                        <CheckBox x:Name="ChkModJei" Content="JEI (Рецепты крафтов)" Margin="0,0,16,8" ToolTip="Просмотр всех предметов и рецептов"/>
+                  <Border x:Name="BuildManualPanel" Grid.Row="1" Grid.Column="0" Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="14">
+                    <StackPanel>
+                      <WrapPanel VerticalAlignment="Center">
+                        <StackPanel Margin="0,0,10,10"><TextBlock Text="Название сборки" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,0,0,5"/><TextBox x:Name="NewInstanceNameBox" Text="Моя сборка" Width="200"/></StackPanel>
+                        <StackPanel Margin="0,0,10,10"><TextBlock Text="Версия Minecraft" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,0,0,5"/><ComboBox x:Name="NewInstanceVersionBox" Width="135" DisplayMemberPath="Id"/></StackPanel>
+                        <StackPanel Margin="0,0,10,10"><TextBlock Text="Загрузчик" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,0,0,5"/><ComboBox x:Name="NewInstanceLoaderBox" Width="125" SelectedIndex="1"><ComboBoxItem Content="Vanilla" Tag="vanilla"/><ComboBoxItem Content="Fabric" Tag="fabric"/><ComboBoxItem Content="Forge" Tag="forge"/><ComboBoxItem Content="NeoForge" Tag="neoforge"/><ComboBoxItem Content="Quilt" Tag="quilt"/></ComboBox></StackPanel>
+                        <Button x:Name="CreateInstanceButton" Content="Создать сборку" Background="{DynamicResource Accent}" Foreground="#101512" BorderBrush="{DynamicResource Accent}" Padding="15,9" Margin="0,0,0,10" VerticalAlignment="Bottom" Click="CreateInstance_Click"/>
                       </WrapPanel>
+                      <Border x:Name="ManualPopularModsPanel" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,4,0,0">
+                        <StackPanel>
+                          <TextBlock Text="Популярные моды" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" FontSize="12"/>
+                          <WrapPanel Margin="0,9,0,0">
+                            <CheckBox x:Name="ChkModFabricApi" Content="Fabric API" IsChecked="True" Margin="0,0,13,7" ToolTip="Базовая библиотека для Fabric"/>
+                            <CheckBox x:Name="ChkModSodium" Content="Sodium · FPS" IsChecked="True" Margin="0,0,13,7" ToolTip="Оптимизация производительности"/>
+                            <CheckBox x:Name="ChkModIris" Content="Iris Shaders" Margin="0,0,13,7" ToolTip="Поддержка шейдеров"/>
+                            <CheckBox x:Name="ChkModFerriteCore" Content="FerriteCore" IsChecked="True" Margin="0,0,13,7" ToolTip="Снижает использование памяти"/>
+                            <CheckBox x:Name="ChkModJei" Content="JEI · рецепты" Margin="0,0,13,7" ToolTip="Просмотр рецептов"/>
+                          </WrapPanel>
+                        </StackPanel>
+                      </Border>
                     </StackPanel>
                   </Border>
-                </StackPanel>
-              </Border>
 
-              <Border Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="16" Padding="18" Margin="0,0,0,16">
-                <StackPanel>
-                  <TextBlock Text="✦  МАСТЕР СБОРКИ" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
-                  <TextBlock Text="Опиши настроение — соберём набор модов" FontSize="19" FontWeight="Bold" Margin="0,5,0,3"/>
-                  <TextBlock Text="Бесплатный подбор без ключа и подписки. Совместимые моды берутся из открытого каталога Modrinth." Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"/>
-                  <DockPanel>
-                    <Button x:Name="AiBuildButton" Content="✦  Подобрать сборку" Padding="15,9" Margin="10,0,0,0" DockPanel.Dock="Right" Click="AiBuild_Click"/>
-                    <TextBox x:Name="AiBuildPromptBox" MinHeight="38" VerticalContentAlignment="Center" Text="Приключения, магия и красивые биомы" ToolTip="Например: исследование, магия, красивый мир, высокий FPS"/>
-                  </DockPanel>
-                </StackPanel>
+                  <Border x:Name="AiBuildDrawer" Grid.Row="1" Grid.Column="1" Visibility="Collapsed" Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="14" Margin="12,0,0,0">
+                    <Grid>
+                      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                      <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <TextBlock Text="ИИ-ПОДБОРЩИК" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
+                        <TextBlock Text="Какой мир ты хочешь собрать?" FontSize="17" FontWeight="Bold" Margin="0,3,0,0"/>
+                        <TextBlock Text="Например: PvP с быстрыми боями и полезным интерфейсом. Поиск идёт в Modrinth и CurseForge." FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                      </StackPanel>
+                      <TextBox x:Name="AiBuildPromptBox" Grid.Row="1" MinHeight="68" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Text="Хочу исследование мира с новыми биомами, строительством и хорошей производительностью" ToolTip="Опиши режим, стиль игры и желаемые функции"/>
+                      <DockPanel Grid.Row="2" Margin="0,9,0,8">
+                        <TextBlock x:Name="AiBuildAssistantStatus" Text="Опиши сборку — я подберу совместимые моды." FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <Button x:Name="AiBuildButton" Content="Найти моды" Padding="12,8" Margin="8,0,0,0" DockPanel.Dock="Right" Click="FindAiBuildMods_Click"/>
+                      </DockPanel>
+                      <ListBox x:Name="AiRecommendationsList" Grid.Row="3" Background="Transparent" BorderThickness="0" ScrollViewer.VerticalScrollBarVisibility="Auto" Margin="0,0,0,8">
+                        <ListBox.ItemTemplate><DataTemplate>
+                          <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="9" Padding="9" Margin="0,0,0,6">
+                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalContentAlignment="Top">
+                              <StackPanel>
+                                <DockPanel LastChildFill="False"><TextBlock Text="{Binding Project.Title}" FontSize="12" FontWeight="Bold" TextWrapping="Wrap"/><TextBlock Text="{Binding Project.Platform}" Foreground="{DynamicResource Accent}" FontSize="9" Margin="8,1,0,0"/></DockPanel>
+                                <TextBlock Text="{Binding Project.Description}" FontSize="10" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                              </StackPanel>
+                            </CheckBox>
+                          </Border>
+                        </DataTemplate></ListBox.ItemTemplate>
+                      </ListBox>
+                      <Button x:Name="AiCreateBuildButton" Grid.Row="4" Content="Создать сборку из выбранного" Padding="14,9" HorizontalAlignment="Stretch" IsEnabled="False" Click="AiCreateBuild_Click"/>
+                    </Grid>
+                  </Border>
+                </Grid>
               </Border>
 
               <!-- Список установленных и созданных сборок -->
@@ -963,7 +972,7 @@
                     <DockPanel LastChildFill="False">
                       <TextBlock Text="ОБНОВЛЕНИЕ ЛАУНЧЕРА" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                       <Border Background="#1A2D23" BorderBrush="#2F4C3B" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Версия v0.5.3" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
+                        <TextBlock Text="Версия v0.5.4" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
                       </Border>
                     </DockPanel>
                     <TextBlock x:Name="UpdateStatusText" Text="Обновляйте лаунчер в 1 клик прямо из настроек без необходимости повторно скачивать установщик." 

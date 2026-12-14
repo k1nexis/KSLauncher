@@ -33,6 +33,14 @@ public sealed record UnifiedModItem(
     bool HasWideCover = false
 );
 
+public sealed class AiBuildSuggestion
+{
+    public UnifiedModItem Project { get; }
+    public int Relevance { get; }
+    public bool IsSelected { get; set; } = true;
+    public AiBuildSuggestion(UnifiedModItem project, int relevance) { Project = project; Relevance = relevance; }
+}
+
 public sealed record HomeLaunchTarget(string Label, GameInstanceInfo? Instance);
 
 public partial class MainWindow : Window
@@ -85,8 +93,9 @@ public partial class MainWindow : Window
     private string _selectedProjectType = "modpack";
     private CancellationTokenSource? _modSearchDebounce;
     private long _modSearchRequestId;
+    private bool _aiBuildMode;
 
-    private const string CurrentVersion = "0.5.3";
+    private const string CurrentVersion = "0.5.4";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -239,7 +248,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.5.3");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.5.4");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -1768,56 +1777,203 @@ del ""%~f0"" >nul 2>&1
         return pairs[(index + (uint)offset) % (uint)pairs.Length][offset];
     }
 
-    private async void AiBuild_Click(object sender, RoutedEventArgs e)
+    private void BuildModeManual_Click(object sender, RoutedEventArgs e) => SetBuildCreationMode(useAi: false);
+
+    private void BuildModeAi_Click(object sender, RoutedEventArgs e) => SetBuildCreationMode(useAi: true);
+
+    private void SetBuildCreationMode(bool useAi)
+    {
+        _aiBuildMode = useAi;
+        BuildEditorColumns.ColumnDefinitions[0].Width = new GridLength(useAi ? 0.82 : 1, GridUnitType.Star);
+        BuildEditorColumns.ColumnDefinitions[1].Width = useAi ? new GridLength(1.18, GridUnitType.Star) : new GridLength(0, GridUnitType.Pixel);
+        AiBuildDrawer.Visibility = useAi ? Visibility.Visible : Visibility.Collapsed;
+        ManualPopularModsPanel.Visibility = useAi ? Visibility.Collapsed : Visibility.Visible;
+        CreateInstanceButton.Visibility = useAi ? Visibility.Collapsed : Visibility.Visible;
+        UpdateBuildModeButton(BuildModeManualButton, selected: !useAi);
+        UpdateBuildModeButton(BuildModeAiButton, selected: useAi);
+    }
+
+    private void UpdateBuildModeButton(Button button, bool selected)
+    {
+        button.Background = (Brush)FindResource(selected ? "Accent" : "AccentSurfaceSoft");
+        button.BorderBrush = (Brush)FindResource(selected ? "Accent" : "SurfaceBorder");
+        button.Foreground = selected ? new SolidColorBrush(Color.FromRgb(16, 21, 18)) : new SolidColorBrush(Color.FromRgb(244, 247, 245));
+    }
+
+    private static IReadOnlyList<string> BuildAiSearchTerms(string prompt)
+    {
+        var terms = new List<string>();
+        var intents = new (string[] Words, string[] Queries)[]
+        {
+            (["pvp", "пвп", "дуэл", "арен", "спайк", "spike"], ["pvp", "combat", "spikes", "weapons"]),
+            (["маг", "magic", "волшеб", "заклин", "spell"], ["magic", "spells"]),
+            (["приключ", "adventure", "исслед", "данж", "dungeon", "квест"], ["adventure", "dungeon"]),
+            (["биом", "world", "мир", "природ", "landscape", "генерац"], ["world generation", "biome"]),
+            (["fps", "оптим", "быстр", "производ", "лаг", "optimization", "performance"], ["optimization", "performance"]),
+            (["тех", "technology", "машин", "индустр", "механ", "энерг"], ["technology", "machines"]),
+            (["строй", "строит", "декор", "decoration", "уют"], ["building", "decoration"]),
+            (["еда", "кулинар", "food", "ферм", "сельск"], ["food", "farming"]),
+            (["интерфейс", "hud", "мини-карт", "minimap", "карта", "ui"], ["map", "hud"]),
+            (["оруж", "weapon", "брон", "armor", "бой", "combat"], ["combat", "weapons"]),
+            (["график", "шейдер", "shader", "красив", "визуал"], ["visuals", "shaders"]),
+            (["мультиплеер", "server", "сервер", "друз", "совмест"], ["multiplayer", "utility"])
+        };
+        foreach (var intent in intents)
+            if (intent.Words.Any(word => prompt.Contains(word, StringComparison.OrdinalIgnoreCase)))
+                terms.AddRange(intent.Queries);
+
+        var stopWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "хочу", "хотел", "хотелось", "сделай", "сборку", "сборка", "поставь", "туда", "чтобы", "типа", "играть", "для", "with", "want", "make", "build", "modded", "mods", "minecraft", "the", "and", "that", "into"
+        };
+        var userWords = Regex.Matches(prompt.ToLowerInvariant(), @"[\p{L}\p{N}_+-]{3,}")
+            .Select(match => match.Value)
+            .Where(word => !stopWords.Contains(word));
+        terms.AddRange(userWords);
+        var distinct = terms.Where(term => !string.IsNullOrWhiteSpace(term)).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToArray();
+        return distinct.Length > 0 ? distinct : [prompt.Trim()];
+    }
+
+    private async Task<IReadOnlyList<UnifiedModItem>> SearchAiCatalogAsync(string term, string catalog, string loader, string gameVersion)
+    {
+        try
+        {
+            if (catalog == "Modrinth")
+            {
+                var projects = await _modrinth.SearchAsync(term, "mod", loader, gameVersion);
+                return projects.Take(5).Select(project => new UnifiedModItem(
+                    project.ProjectId, project.Slug, project.Title, project.Description, project.Downloads, "mod", "Modrinth", "#16885B", project,
+                    loader, gameVersion, project.IconUrl, GetAvatarGlyph(project.Title), GetAvatarColor(project.Title, 0), GetAvatarColor(project.Title, 1))).ToArray();
+            }
+
+            var curseForgeProjects = await _curseforge.SearchAsync(term, "mod", loader, gameVersion);
+            return curseForgeProjects.Take(5).Select(project => new UnifiedModItem(
+                project.Id.ToString(), project.Slug, project.Title, project.Description, project.Downloads, "mod", "CurseForge", "#B6541A", project,
+                loader, gameVersion, project.IconUrl, GetAvatarGlyph(project.Title), GetAvatarColor(project.Title, 0), GetAvatarColor(project.Title, 1))).ToArray();
+        }
+        catch (Exception ex)
+        {
+            _minecraft.Logs.Append($"AI catalog lookup ({catalog}, {term}): {ex.Message}");
+            return [];
+        }
+    }
+
+    private async void FindAiBuildMods_Click(object sender, RoutedEventArgs e)
     {
         if (NewInstanceVersionBox.SelectedItem is not MinecraftVersion version)
         {
-            ConfirmDialog.ShowWarning(this, "Мастер сборки", "Сначала выберите версию Minecraft в форме создания сборки.");
+            AiBuildAssistantStatus.Text = "Сначала выбери версию Minecraft слева.";
             return;
         }
         var prompt = AiBuildPromptBox.Text.Trim();
-        if (prompt.Length < 3) { ConfirmDialog.ShowWarning(this, "Мастер сборки", "Опишите, что хотите получить от игры."); return; }
-        var loader = (NewInstanceLoaderBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "fabric";
-        var terms = new List<string>();
-        var map = new (string[] Words, string Query)[]
+        if (prompt.Length < 3)
         {
-            (["маг", "magic", "волшеб", "заклин"], "magic"), (["приключ", "adventure", "исслед", "данж", "dungeon"], "adventure"),
-            (["биом", "мир", "world", "природ", "landscape"], "world generation"), (["fps", "оптим", "быстр", "optimization"], "optimization"),
-            (["тех", "technology", "машин", "индустр"], "technology"), (["строй", "decorat", "декор"], "decoration"),
-            (["бой", "оруж", "combat", "монстр"], "combat"), (["еда", "кулинар", "food"], "food")
-        };
-        foreach (var (words, query) in map) if (words.Any(w => prompt.Contains(w, StringComparison.OrdinalIgnoreCase))) terms.Add(query);
-        if (terms.Count == 0) terms.AddRange(prompt.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(x => x.Length > 3).Take(3));
+            AiBuildAssistantStatus.Text = "Добавь немного деталей: режим игры, стиль или функции.";
+            return;
+        }
+        var loader = (NewInstanceLoaderBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "fabric";
+        if (loader.Equals("vanilla", StringComparison.OrdinalIgnoreCase))
+        {
+            AiBuildAssistantStatus.Text = "Для модов выбери Fabric, Forge, NeoForge или Quilt.";
+            return;
+        }
+
         AiBuildButton.IsEnabled = false;
+        AiCreateBuildButton.IsEnabled = false;
+        AiBuildAssistantStatus.Text = "Ищу подходящие проекты в Modrinth и CurseForge…";
         try
         {
-            StatusText.Text = "Мастер ищет совместимые моды…";
-            var found = new Dictionary<string, ModrinthProject>(StringComparer.OrdinalIgnoreCase);
-            foreach (var term in terms.Take(6))
+            var terms = BuildAiSearchTerms(prompt);
+            var searches = terms.SelectMany(term => new[]
             {
-                var results = await _modrinth.SearchAsync(term, "mod", loader, version.Id);
-                foreach (var project in results.Take(2)) found.TryAdd(project.ProjectId, project);
-            }
-            var picks = found.Values.OrderByDescending(x => x.Downloads).Take(8).ToArray();
-            if (picks.Length == 0) { ConfirmDialog.ShowWarning(this, "Мастер сборки", "В каталоге не нашлось совместимых модов. Попробуйте изменить описание или загрузчик."); return; }
-            var choice = string.Join("\n", picks.Select((x, i) => $"{i + 1}. {x.Title}"));
-            if (MessageBox.Show(this, $"По описанию «{prompt}» подобраны моды для Minecraft {version.Id} ({loader}):\n\n{choice}\n\nСоздать сборку и скачать их?", "Мастер сборки KS", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            var name = string.IsNullOrWhiteSpace(NewInstanceNameBox.Text) ? "Моя сборка" : NewInstanceNameBox.Text.Trim();
+                SearchAiCatalogAsync(term, "Modrinth", loader, version.Id),
+                SearchAiCatalogAsync(term, "CurseForge", loader, version.Id)
+            }).ToArray();
+            var results = await Task.WhenAll(searches);
+            var projects = results.SelectMany(list => list)
+                .DistinctBy(project => project.Platform + ":" + project.Id)
+                .Select(project => new AiBuildSuggestion(project, CalculateSuggestionRelevance(project, prompt)))
+                .OrderByDescending(suggestion => suggestion.Relevance)
+                .ThenByDescending(suggestion => suggestion.Project.Downloads)
+                .Take(12)
+                .ToArray();
+
+            AiRecommendationsList.ItemsSource = projects;
+            AiCreateBuildButton.IsEnabled = projects.Length > 0;
+            AiBuildAssistantStatus.Text = projects.Length == 0
+                ? "Совпадений не нашёл. Измени описание, версию или ядро и попробуй снова."
+                : $"Нашёл {projects.Length} модов. Отметь нужные, сними лишние — сборка создастся только после твоего нажатия.";
+        }
+        catch (Exception ex)
+        {
+            AiBuildAssistantStatus.Text = "Не удалось получить каталоги: " + ex.Message;
+        }
+        finally { AiBuildButton.IsEnabled = true; }
+    }
+
+    private static int CalculateSuggestionRelevance(UnifiedModItem project, string prompt)
+    {
+        var words = Regex.Matches(prompt.ToLowerInvariant(), @"[\p{L}\p{N}_+-]{3,}").Select(match => match.Value).Distinct().ToArray();
+        var title = project.Title.ToLowerInvariant();
+        var description = project.Description.ToLowerInvariant();
+        return words.Sum(word => (title.Contains(word, StringComparison.Ordinal) ? 8 : 0) + (description.Contains(word, StringComparison.Ordinal) ? 2 : 0));
+    }
+
+    private async void AiCreateBuild_Click(object sender, RoutedEventArgs e)
+    {
+        if (NewInstanceVersionBox.SelectedItem is not MinecraftVersion version)
+        {
+            AiBuildAssistantStatus.Text = "Выбери версию Minecraft слева.";
+            return;
+        }
+        var selected = AiRecommendationsList.Items.OfType<AiBuildSuggestion>().Where(suggestion => suggestion.IsSelected).ToArray();
+        if (selected.Length == 0)
+        {
+            AiBuildAssistantStatus.Text = "Отметь хотя бы один мод для установки.";
+            return;
+        }
+        var name = string.IsNullOrWhiteSpace(NewInstanceNameBox.Text) ? "Моя сборка" : NewInstanceNameBox.Text.Trim();
+        var loader = (NewInstanceLoaderBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "fabric";
+        AiCreateBuildButton.IsEnabled = false;
+        AiBuildAssistantStatus.Text = $"Создаю «{name}» и устанавливаю выбранные моды…";
+        try
+        {
             var instance = _minecraft.Instances.CreateInstance(name, version.Id, loader);
+            var failures = new List<string>();
             int installed = 0;
-            foreach (var project in picks)
+            foreach (var suggestion in selected)
             {
-                StatusText.Text = $"Скачиваю {project.Title} и зависимости…";
-                try { await _modrinth.InstallAsync(project, "mod", loader, version.Id, instance.FolderPath); installed++; }
-                catch (Exception ex) { _minecraft.Logs.Append("AI build skipped " + project.Slug + ": " + ex.Message, isError: true); }
+                var project = suggestion.Project;
+                AiBuildAssistantStatus.Text = $"Устанавливаю {project.Title} ({installed + 1}/{selected.Length})…";
+                try
+                {
+                    if (project.RawProject is ModrinthProject modrinthProject)
+                        await _modrinth.InstallAsync(modrinthProject, "mod", loader, version.Id, instance.FolderPath);
+                    else if (project.RawProject is CurseForgeProject curseForgeProject)
+                        await _curseforge.InstallAsync(curseForgeProject, "mod", loader, version.Id, instance.FolderPath);
+                    installed++;
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(project.Title + ": " + ex.Message);
+                    _minecraft.Logs.Append("AI build install failed " + project.Title + ": " + ex.Message, isError: true);
+                }
             }
             _activeCustomInstancePath = instance.FolderPath;
+            _lastInstancePath = instance.FolderPath;
             LoadLibraryInstances();
-            StatusText.Text = $"Сборка «{name}» готова: установлено модов {installed} из {picks.Length}.";
-            ConfirmDialog.ShowSuccess(this, "Сборка готова", $"{name}\nMinecraft {version.Id} · {loader}\nУстановлено модов: {installed} из {picks.Length}.\n\nМастер работает без платного ключа; каталогу Modrinth может применяться его обычное ограничение запросов.");
+            _ = SaveSettingsAsync(_backgroundPath);
+            AiBuildAssistantStatus.Text = $"Сборка готова. Установлено модов: {installed} из {selected.Length}.";
+            var report = $"{name}\nMinecraft {version.Id} · {loader}\nУстановлено модов: {installed} из {selected.Length}.";
+            if (failures.Count > 0) report += "\n\nНе удалось установить:\n• " + string.Join("\n• ", failures.Take(5));
+            ConfirmDialog.ShowSuccess(this, "Сборка готова", report);
         }
-        catch (Exception ex) { ConfirmDialog.ShowError(this, "Мастер сборки", ex.Message); }
-        finally { AiBuildButton.IsEnabled = true; }
+        catch (Exception ex)
+        {
+            AiBuildAssistantStatus.Text = "Не удалось создать сборку: " + ex.Message;
+            ConfirmDialog.ShowError(this, "Мастер сборки", ex.Message);
+        }
+        finally { AiCreateBuildButton.IsEnabled = true; }
     }
 
     private bool _suppressTargetInstanceSync;
@@ -1928,7 +2084,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.5.3");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.5.4");
 
             foreach (var jar in jars)
             {
