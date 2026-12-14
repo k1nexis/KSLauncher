@@ -80,8 +80,11 @@ public partial class MainWindow : Window
     private string? _lastInstancePath;
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
+    private string _selectedProjectType = "modpack";
+    private CancellationTokenSource? _modSearchDebounce;
+    private long _modSearchRequestId;
 
-    private const string CurrentVersion = "0.5.1";
+    private const string CurrentVersion = "0.5.2";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -232,7 +235,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.5.1");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.5.2");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -1595,15 +1598,52 @@ del ""%~f0"" >nul 2>&1
     private void ModSourceBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_uiReady) return;
-        var platform = (ModSourceBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "modrinth";
-        StatusText.Text = $"Выбран источник модов: {(platform == "curseforge" ? "CurseForge" : "Modrinth")}. Нажмите Enter или «Найти моды».";
+        ScheduleModSearch();
+    }
+
+    private void ModFilters_SelectionChanged(object sender, SelectionChangedEventArgs e) => ScheduleModSearch();
+
+    private void ModSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ScheduleModSearch();
+
+    private void ProjectTypeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not string projectType) return;
+        _selectedProjectType = projectType;
+        foreach (var button in ProjectTypeButtons.Children.OfType<Button>())
+        {
+            var selected = string.Equals(button.Tag?.ToString(), projectType, StringComparison.OrdinalIgnoreCase);
+            button.Background = (Brush)FindResource(selected ? "Accent" : "Panel");
+            button.BorderBrush = (Brush)FindResource(selected ? "Accent" : "SurfaceBorder");
+            button.Foreground = selected ? new SolidColorBrush(Color.FromRgb(16, 21, 18)) : new SolidColorBrush(Color.FromRgb(216, 229, 222));
+        }
+        ScheduleModSearch();
+    }
+
+    private void ScheduleModSearch()
+    {
+        if (!_uiReady || ModVersionBox?.SelectedItem is null) return;
+        _modSearchDebounce?.Cancel();
+        _modSearchDebounce?.Dispose();
+        _modSearchDebounce = new CancellationTokenSource();
+        _ = DebouncedModSearchAsync(_modSearchDebounce.Token);
+    }
+
+    private async Task DebouncedModSearchAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(450, cancellationToken);
+            if (!cancellationToken.IsCancellationRequested)
+                SearchMods_Click(this, new RoutedEventArgs());
+        }
+        catch (OperationCanceledException) { }
     }
 
     private async void SearchMods_Click(object sender, RoutedEventArgs e)
     {
+        var requestId = Interlocked.Increment(ref _modSearchRequestId);
         var platform = (ModSourceBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "modrinth";
-        var selectedType = ProjectTypeBox.SelectedItem as ComboBoxItem;
-        var projectType = selectedType?.Tag?.ToString() ?? "mod";
+        var projectType = _selectedProjectType;
         var selectedLoader = ModLoaderBox.SelectedItem as ComboBoxItem;
         var loader = selectedLoader?.Tag?.ToString() ?? "fabric";
         var loaderTitle = selectedLoader?.Content?.ToString() ?? "Fabric";
@@ -1611,17 +1651,17 @@ del ""%~f0"" >nul 2>&1
         var versionTitle = string.IsNullOrWhiteSpace(gameVersion) ? "Любая" : gameVersion;
         var query = ModSearchBox.Text.Trim();
 
-        SearchModsButton.IsEnabled = false;
         try
         {
-            StatusText.Text = string.IsNullOrWhiteSpace(query)
-                ? $"Загрузка популярных модов из {(platform == "curseforge" ? "CurseForge" : "Modrinth")}…"
-                : $"Поиск в {(platform == "curseforge" ? "CurseForge" : "Modrinth")}…";
+            ModCatalogResultText.Text = string.IsNullOrWhiteSpace(query)
+                ? $"Загружаю популярные {GetProjectTypeLabel(projectType)} из {(platform == "curseforge" ? "CurseForge" : "Modrinth")}…"
+                : $"Ищу {GetProjectTypeLabel(projectType)}…";
             var unifiedList = new List<UnifiedModItem>();
 
             if (platform == "curseforge")
             {
                 var cfResults = await _curseforge.SearchAsync(query, projectType, loader, gameVersion);
+                if (requestId != Interlocked.Read(ref _modSearchRequestId)) return;
                 foreach (var cf in cfResults)
                 {
                     unifiedList.Add(new UnifiedModItem(
@@ -1646,6 +1686,7 @@ del ""%~f0"" >nul 2>&1
             else
             {
                 var mrResults = await _modrinth.SearchAsync(query, projectType, loader, gameVersion);
+                if (requestId != Interlocked.Read(ref _modSearchRequestId)) return;
                 foreach (var mr in mrResults)
                 {
                     unifiedList.Add(new UnifiedModItem(
@@ -1669,17 +1710,19 @@ del ""%~f0"" >nul 2>&1
             }
 
             ModsList.ItemsSource = unifiedList;
-            StatusText.Text = $"Найдено проектов в {platform}: {unifiedList.Count}. Нажмите «Установить / Install» для скачивания в лаунчер.";
+            ModCatalogResultText.Text = $"{GetProjectTypeLabel(projectType)}: найдено проектов — {unifiedList.Count}. Совместимость фильтруется по выбранным версии и загрузчику.";
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Каталог {platform} недоступен: {ex.Message}";
-        }
-        finally
-        {
-            SearchModsButton.IsEnabled = true;
+            if (requestId == Interlocked.Read(ref _modSearchRequestId))
+                ModCatalogResultText.Text = $"Каталог временно недоступен: {ex.Message}";
         }
     }
+
+    private static string GetProjectTypeLabel(string projectType) => projectType switch
+    {
+        "modpack" => "Сборки", "resourcepack" => "Ресурспаки", "shader" => "Шейдеры", _ => "Моды"
+    };
 
     private static string GetAvatarGlyph(string title) => string.IsNullOrWhiteSpace(title) ? "✦" : title.Trim()[0].ToString().ToUpperInvariant();
 
@@ -1850,7 +1893,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.5.1");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.5.2");
 
             foreach (var jar in jars)
             {
@@ -2997,6 +3040,7 @@ del ""%~f0"" >nul 2>&1
         {
             GameLoaderBox.SelectedIndex = ModLoaderBox.SelectedIndex;
         }
+        ScheduleModSearch();
     }
 
     private void GameProfile_Changed(object sender, SelectionChangedEventArgs e)

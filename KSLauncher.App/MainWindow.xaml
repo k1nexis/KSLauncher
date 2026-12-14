@@ -617,38 +617,34 @@
               </DockPanel>
             </Border>
 
-            <!-- Панель поиска и фильтров с увеличенной кнопкой поиска и выбором каталога -->
-            <DockPanel Grid.Row="2" Margin="0,0,0,14">
-              <!-- Выбор каталога: Modrinth / CurseForge -->
-              <ComboBox x:Name="ModSourceBox" Width="140" SelectedIndex="0" ToolTip="Источник модов" Margin="0,0,8,0" SelectionChanged="ModSourceBox_SelectionChanged">
-                <ComboBoxItem Content="Modrinth" Tag="modrinth"/>
-                <ComboBoxItem Content="CurseForge" Tag="curseforge"/>
-              </ComboBox>
+            <!-- Категории переключаются кнопками, а фильтры сразу обновляют выдачу -->
+            <StackPanel Grid.Row="2" Margin="0,0,0,14">
+              <WrapPanel x:Name="ProjectTypeButtons" Margin="0,0,0,10">
+                <Button Tag="modpack" Content="▣  Сборки" Padding="14,9" Margin="0,0,8,0" FontWeight="SemiBold" Background="{DynamicResource Accent}" Foreground="#101512" BorderBrush="{DynamicResource Accent}" Click="ProjectTypeButton_Click"/>
+                <Button Tag="mod" Content="✦  Моды" Padding="14,9" Margin="0,0,8,0" FontWeight="SemiBold" Background="{DynamicResource Panel}" Foreground="#D8E5DE" BorderBrush="{DynamicResource SurfaceBorder}" Click="ProjectTypeButton_Click"/>
+                <Button Tag="resourcepack" Content="▧  Ресурспаки" Padding="14,9" Margin="0,0,8,0" FontWeight="SemiBold" Background="{DynamicResource Panel}" Foreground="#D8E5DE" BorderBrush="{DynamicResource SurfaceBorder}" Click="ProjectTypeButton_Click"/>
+                <Button Tag="shader" Content="✧  Шейдеры" Padding="14,9" FontWeight="SemiBold" Background="{DynamicResource Panel}" Foreground="#D8E5DE" BorderBrush="{DynamicResource SurfaceBorder}" Click="ProjectTypeButton_Click"/>
+              </WrapPanel>
+              <WrapPanel VerticalAlignment="Center">
+                <ComboBox x:Name="ModSourceBox" Width="150" SelectedIndex="0" ToolTip="Каталог, из которого загружаются проекты" Margin="0,0,8,7" SelectionChanged="ModSourceBox_SelectionChanged">
+                  <ComboBoxItem Content="Каталог: Modrinth" Tag="modrinth"/>
+                  <ComboBoxItem Content="Каталог: CurseForge" Tag="curseforge"/>
+                </ComboBox>
 
-              <ComboBox x:Name="ProjectTypeBox" Width="145" Margin="0,0,8,0" SelectedIndex="0">
-                <ComboBoxItem Content="Моды" Tag="mod"/>
-                <ComboBoxItem Content="Модпаки" Tag="modpack"/>
-                <ComboBoxItem Content="Ресурспаки" Tag="resourcepack"/>
-                <ComboBoxItem Content="Шейдеры" Tag="shader"/>
-              </ComboBox>
-
-              <ComboBox x:Name="ModLoaderBox" Width="125" Margin="0,0,8,0" SelectedIndex="1" SelectionChanged="ModLoaderBox_SelectionChanged">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0"><TextBlock Text="Ядро" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,7"/><ComboBox x:Name="ModLoaderBox" Width="130" Margin="0,0,0,7" SelectedIndex="1" SelectionChanged="ModLoaderBox_SelectionChanged" ToolTip="Фильтр по загрузчику модов Minecraft">
                 <ComboBoxItem Content="Vanilla" Tag="vanilla"/>
                 <ComboBoxItem Content="Fabric" Tag="fabric"/>
                 <ComboBoxItem Content="Forge" Tag="forge"/>
                 <ComboBoxItem Content="NeoForge" Tag="neoforge"/>
                 <ComboBoxItem Content="Quilt" Tag="quilt"/>
                 <ComboBoxItem Content="Any" Tag="Any"/>
-              </ComboBox>
+              </ComboBox></StackPanel>
 
-              <ComboBox x:Name="ModVersionBox" Width="130" Margin="0,0,8,0" DisplayMemberPath="Id"/>
-
-              <!-- Крупная кнопка поиска модов справа -->
-              <Button x:Name="SearchModsButton" DockPanel.Dock="Right" Content="🔍   Найти моды" Height="42" Padding="24,0" FontSize="14" FontWeight="Bold" Background="{DynamicResource Accent}" Foreground="#101512" BorderBrush="{DynamicResource Accent}" Margin="8,0,0,0" Click="SearchMods_Click"/>
-
-              <!-- Поле поиска: с обработкой Enter и скругленной формой -->
-              <TextBox x:Name="ModSearchBox" Style="{StaticResource RoundedSearchBoxStyle}" Text="" ToolTip="Поиск модов (оставьте пустым для показа популярных)" VerticalContentAlignment="Center" KeyDown="ModSearchBox_KeyDown"/>
-            </DockPanel>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0"><TextBlock Text="Minecraft" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,7"/><ComboBox x:Name="ModVersionBox" Width="115" Margin="0,0,0,7" DisplayMemberPath="Id" SelectionChanged="ModFilters_SelectionChanged" ToolTip="Версия Minecraft, под которую показывать проекты"/></StackPanel>
+              <TextBox x:Name="ModSearchBox" Width="260" MinWidth="190" MaxWidth="380" Style="{StaticResource RoundedSearchBoxStyle}" Text="" Margin="0,0,0,7" ToolTip="Поиск по названию мода, сборки или автора" VerticalContentAlignment="Center" TextChanged="ModSearchBox_TextChanged"/>
+              </WrapPanel>
+              <TextBlock x:Name="ModCatalogResultText" Text="Выбери категорию — каталог обновится автоматически" Foreground="{StaticResource Muted}" FontSize="12" Margin="2,0,0,0"/>
+            </StackPanel>
 
             <!-- Список результатов с улучшенным цветом текста и иконкой скачивания -->
             <ListBox x:Name="ModsList" Grid.Row="3" Background="Transparent" BorderThickness="0" Foreground="#F4F7F5" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
@@ -661,16 +657,25 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
-                      <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
-                      <Border Grid.RowSpan="2" Width="50" Height="50" CornerRadius="16" Margin="0,0,12,0" VerticalAlignment="Top">
+                      <Border x:Name="ModpackCover" Grid.Row="0" Grid.ColumnSpan="3" Height="150" CornerRadius="9" Margin="0,0,0,12" ClipToBounds="True" Visibility="Collapsed">
+                        <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="{Binding AvatarStart}" Offset="0"/><GradientStop Color="{Binding AvatarEnd}" Offset="1"/></LinearGradientBrush></Border.Background>
+                        <Grid>
+                          <TextBlock Text="{Binding AvatarGlyph}" FontSize="64" FontWeight="Bold" Foreground="#BFFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Image Source="{Binding IconUrl}" Stretch="UniformToFill"/>
+                          <Border Background="#CC0B0F0E" CornerRadius="6" Padding="9,4" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10"><TextBlock Text="СБОРКА" FontSize="10" FontWeight="Bold" Foreground="#FFFFFF"/></Border>
+                        </Grid>
+                      </Border>
+
+                      <Border x:Name="ModAvatar" Grid.Row="1" Grid.RowSpan="2" Width="50" Height="50" CornerRadius="16" Margin="0,0,12,0" VerticalAlignment="Top" ClipToBounds="True">
                         <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="{Binding AvatarStart}" Offset="0"/><GradientStop Color="{Binding AvatarEnd}" Offset="1"/></LinearGradientBrush></Border.Background>
                         <Grid>
                           <TextBlock Text="{Binding AvatarGlyph}" FontSize="22" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                           <Image Source="{Binding IconUrl}" Stretch="UniformToFill"/>
                         </Grid>
                       </Border>
-                      <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                      <StackPanel Grid.Column="1" Grid.Row="1" VerticalAlignment="Center">
                         <DockPanel LastChildFill="False">
                           <!-- Изменён цвет заголовка на яркий белый -->
                           <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
@@ -700,11 +705,11 @@
                       </StackPanel>
 
                       <!-- Кнопка установки: без белого фона, с лёгким выделением в цвет темы и подписью RU/EN -->
-                      <Button Grid.Column="2" Grid.Row="0" Content="↗  Версии и детали" Padding="12,8" MinHeight="36" Margin="12,0,0,10"
+                      <Button Grid.Column="2" Grid.Row="1" Content="↗  Версии и детали" Padding="12,8" MinHeight="36" Margin="12,0,0,10"
                               Background="#17241D" BorderBrush="#344A3B" Foreground="#BFECD0"
                               VerticalAlignment="Top" HorizontalAlignment="Right" Click="ShowModDetails_Click"/>
 
-                      <Button Grid.Column="2" Grid.Row="1" Padding="14,8" MinHeight="42" Margin="12,0,0,0"
+                      <Button Grid.Column="2" Grid.Row="2" Padding="14,8" MinHeight="42" Margin="12,0,0,0"
                               Background="{DynamicResource AccentSurfaceSoft}" BorderBrush="{DynamicResource SurfaceBorder}"
                               ToolTip="Установить последнюю совместимую версию" VerticalAlignment="Bottom" Click="InstallMod_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -738,6 +743,9 @@
                       </Button>
                     </Grid>
                   </Border>
+                  <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding ProjectType}" Value="modpack"><Setter TargetName="ModpackCover" Property="Visibility" Value="Visible"/><Setter TargetName="ModAvatar" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                  </DataTemplate.Triggers>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
@@ -928,7 +936,7 @@
                     <DockPanel LastChildFill="False">
                       <TextBlock Text="ОБНОВЛЕНИЕ ЛАУНЧЕРА" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                       <Border Background="#1A2D23" BorderBrush="#2F4C3B" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Версия v0.5.1" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
+                        <TextBlock Text="Версия v0.5.2" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
                       </Border>
                     </DockPanel>
                     <TextBlock x:Name="UpdateStatusText" Text="Обновляйте лаунчер в 1 клик прямо из настроек без необходимости повторно скачивать установщик." 
