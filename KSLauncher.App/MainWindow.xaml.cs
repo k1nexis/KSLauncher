@@ -52,6 +52,7 @@ public partial class MainWindow : Window
     private MSession? _activeElySession;
     private IReadOnlyList<MinecraftVersion> _allVersions = [];
     private bool _uiReady;
+    private bool _closingAfterServerStop;
     private bool _suppressVersionReload;
     private string? _backgroundPath;
     private string _accentColor = "#9333EA";
@@ -76,12 +77,16 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.4.3";
+    private const string CurrentVersion = "0.4.4";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
     private Process? _runningGameProcess;
     private string? _runningInstancePath;
+    private string? _runningGameVersion;
+    private string? _runningGameLoader;
+    private string? _joinedServerHost;
+    private int _joinedServerPort = 25565;
     private bool _userRequestedStop;
     private string? _lastCrashReport;
     private string? _lastCrashExplanation;
@@ -93,6 +98,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Closing += MainWindow_Closing;
         SafeLoadAppIcon();
         _uiReady = true;
         HardwareLabel.Text = JvmTuning.HardwareSummary;
@@ -103,6 +109,25 @@ public partial class MainWindow : Window
         UpdatePendingColorPreview();
         InitializeSocialAndServers();
         _ = InitializeAsync();
+    }
+
+    private async void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_closingAfterServerStop || !_localServers.IsRunning) return;
+        e.Cancel = true;
+        IsEnabled = false;
+        StatusText.Text = "Останавливаю сервер и сохраняю мир...";
+        try
+        {
+            await _localServers.StopServerAsync();
+            _closingAfterServerStop = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            IsEnabled = true;
+            ConfirmDialog.ShowError(this, "Не удалось корректно остановить сервер", ex.Message);
+        }
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
@@ -203,7 +228,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.3");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.4");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -547,6 +572,9 @@ public partial class MainWindow : Window
         if (_runningGameProcess == null || _runningGameProcess.HasExited)
         {
             _runningGameProcess = null;
+            _runningGameVersion = null;
+            _runningGameLoader = null;
+            _joinedServerHost = null;
             UpdateRunningStateUI();
             return;
         }
@@ -574,6 +602,9 @@ public partial class MainWindow : Window
         finally
         {
             _runningGameProcess = null;
+            _runningGameVersion = null;
+            _runningGameLoader = null;
+            _joinedServerHost = null;
             UpdateRunningStateUI();
         }
     }
@@ -773,13 +804,24 @@ public partial class MainWindow : Window
 
                 if (isKs)
                 {
-                    await _cloud.SyncLocalCosmeticsAsync(CloudUrlBox.Text);
+                    try
+                    {
+                        var count = await _cloud.SyncLocalCosmeticsAsync(CloudUrlBox.Text);
+                        CosmeticsPreviewStatus.Text = count > 0
+                            ? $"Синхронизировано файлов косметики: {count}."
+                            : "В KS System пока нет загруженных скинов или плащей.";
+                    }
+                    catch (Exception ex)
+                    {
+                        CosmeticsPreviewStatus.Text = $"Не удалось обновить косметику: {ex.Message}";
+                    }
+                    RefreshCosmeticsPreview();
                 }
 
-                if (LocalSkinServer.GetLocalCosmeticPath(username, "skin") != null ||
+                if (isKs || LocalSkinServer.GetLocalCosmeticPath(username, "skin") != null ||
                     LocalSkinServer.GetLocalCosmeticPath(username, "cape") != null)
                 {
-                    _skinServer.EnsureStarted();
+                    _skinServer.EnsureStarted(CloudUrlBox.Text);
                     authlibInjectorPath = await _authlibInjector.EnsureInstalledAsync();
                     authlibApiUrl = _skinServer.BaseUrl;
                 }
@@ -806,6 +848,9 @@ public partial class MainWindow : Window
                     Dispatcher.Invoke(() =>
                     {
                         _runningGameProcess = null;
+                        _runningGameVersion = null;
+                        _runningGameLoader = null;
+                        _joinedServerHost = null;
                         UpdateRunningStateUI();
                         _ = CheckForUpdateSilentlyAsync();
 
@@ -867,6 +912,10 @@ public partial class MainWindow : Window
 
             _runningGameProcess = process;
             _runningInstancePath = customInstanceRoot ?? _minecraft.GetInstanceRoot(version, loader);
+            _runningGameVersion = version;
+            _runningGameLoader = loader;
+            _joinedServerHost = serverIp;
+            _joinedServerPort = serverPort;
             UpdateRunningStateUI();
 
             InstallProgress.IsIndeterminate = false;
@@ -883,6 +932,9 @@ public partial class MainWindow : Window
             ProgressText.Text = "ОШИБКА";
             StatusText.Text = $"Ошибка запуска: {ex.Message}";
             _runningGameProcess = null;
+            _runningGameVersion = null;
+            _runningGameLoader = null;
+            _joinedServerHost = null;
             UpdateRunningStateUI();
 
             var instanceRoot = customInstanceRoot ?? _minecraft.GetInstanceRoot(version, loader);
@@ -1684,7 +1736,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.3");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.4");
 
             foreach (var jar in jars)
             {
@@ -1986,6 +2038,7 @@ del ""%~f0"" >nul 2>&1
     private void ApplyActiveAccount(SavedAccount account)
     {
         _suppressAccountSync = true;
+        _cloud.RestoreSession(null, null);
         try
         {
             _accountManager.SetActiveAccount(account.Id);
@@ -2006,6 +2059,8 @@ del ""%~f0"" >nul 2>&1
                 OfflineNameBox.Text = account.Username;
                 _activeMicrosoftSession = null;
                 _activeElySession = null;
+                if (account.Type.Equals("ks", StringComparison.OrdinalIgnoreCase))
+                    _cloud.RestoreSession(account.AccessToken, account.Username);
             }
             else if (account.Type == "ely" && !string.IsNullOrWhiteSpace(account.AccessToken))
             {
@@ -2018,6 +2073,12 @@ del ""%~f0"" >nul 2>&1
                 _activeMicrosoftSession = new MSession(account.Username, account.Uuid ?? "", account.AccessToken);
                 _activeElySession = null;
                 OfflineNameBox.Text = account.Username;
+            }
+
+            if (account.Type.Equals("ks", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(account.AccessToken))
+            {
+                CloudStatusText.Text = $"KS System подключена: {account.Username}.ks.";
+                CloudLogoutButton.IsEnabled = true;
             }
 
             var accounts = _accountManager.GetAccounts();
@@ -2035,6 +2096,7 @@ del ""%~f0"" >nul 2>&1
         {
             _suppressAccountSync = false;
         }
+        RefreshCosmeticsPreview();
     }
 
     private void LoadSavedAccounts()
@@ -2429,18 +2491,29 @@ del ""%~f0"" >nul 2>&1
             var email = CloudEmailBox.Text.Trim();
             var password = CloudPasswordBox.Password;
             var username = register ? await _cloud.RegisterAsync(CloudUrlBox.Text, email, CloudUsernameBox.Text.Trim(), password) : await _cloud.LoginAsync(CloudUrlBox.Text, email, password);
-            await _cloud.SyncLocalCosmeticsAsync(CloudUrlBox.Text);
-            CloudStatusText.Text = $"KS System подключена: {username}.ks.";
+            var syncMessage = "";
+            try
+            {
+                var count = await _cloud.SyncLocalCosmeticsAsync(CloudUrlBox.Text);
+                syncMessage = count > 0 ? $" Загружено файлов косметики: {count}." : " В аккаунте пока нет косметики.";
+            }
+            catch (Exception ex)
+            {
+                syncMessage = $" Аккаунт подключён, но косметику загрузить не удалось: {ex.Message}";
+            }
+            CloudStatusText.Text = $"KS System подключена: {username}.ks.{syncMessage}";
             CloudLogoutButton.IsEnabled = true;
 
             var saved = new SavedAccount(
                 Id: $"ks_{username}",
                 Username: username,
                 Type: "ks",
+                AccessToken: _cloud.AccessToken,
                 IsActive: true
             );
             _accountManager.SaveAccount(saved);
             ApplyActiveAccount(saved);
+            RefreshCosmeticsPreview();
             StatusText.Text = $"Вход в KS System выполнен: {username}.ks";
         }
         catch (Exception ex) { CloudStatusText.Text = ex.Message; }
@@ -2451,6 +2524,9 @@ del ""%~f0"" >nul 2>&1
         try
         {
             await _cloud.LogoutAsync(CloudUrlBox.Text);
+            var active = _accountManager.GetActiveAccount();
+            if (active?.Type.Equals("ks", StringComparison.OrdinalIgnoreCase) == true)
+                _accountManager.SaveAccount(active with { AccessToken = null });
             CloudStatusText.Text = "Сессия KS System завершена.";
             CloudLogoutButton.IsEnabled = false;
         }
@@ -2459,6 +2535,56 @@ del ""%~f0"" >nul 2>&1
 
     private async void UploadSkin_Click(object sender, RoutedEventArgs e) => await UploadCloudAssetAsync("skin");
     private async void UploadCape_Click(object sender, RoutedEventArgs e) => await UploadCloudAssetAsync("cape");
+    private async void RefreshCosmetics_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var count = await _cloud.SyncLocalCosmeticsAsync(CloudUrlBox.Text);
+            RefreshCosmeticsPreview();
+            CosmeticsPreviewStatus.Text = count > 0
+                ? $"Скины обновлены из KS System. Получено файлов: {count}."
+                : "В аккаунте KS System пока нет загруженных скинов или плащей.";
+        }
+        catch (Exception ex)
+        {
+            CosmeticsPreviewStatus.Text = $"Не удалось обновить косметику: {ex.Message}";
+        }
+    }
+
+    private void RefreshCosmeticsPreview()
+    {
+        if (SkinPreviewImage == null || CapePreviewImage == null) return;
+        var active = _accountManager.GetActiveAccount();
+        var username = !string.IsNullOrWhiteSpace(active?.Username) ? active.Username : OfflineNameBox?.Text?.Trim();
+        SkinPreviewImage.Source = LoadCosmeticPreview(username, "skin");
+        CapePreviewImage.Source = LoadCosmeticPreview(username, "cape");
+        if (active?.Type.Equals("microsoft", StringComparison.OrdinalIgnoreCase) == true)
+            CosmeticsPreviewStatus.Text = "Microsoft отображает скин, установленный в официальном профиле Minecraft. Косметика KS System доступна для профилей KS/Offline.";
+        else if (string.IsNullOrWhiteSpace(username))
+            CosmeticsPreviewStatus.Text = "Выберите профиль, чтобы посмотреть его локальную косметику.";
+        else if (SkinPreviewImage.Source == null && CapePreviewImage.Source == null)
+            CosmeticsPreviewStatus.Text = $"Для профиля {username} локальные скин и плащ пока не найдены.";
+        else
+            CosmeticsPreviewStatus.Text = $"Локальная косметика профиля {username}. Для её применения в игре запускайте этот профиль KS/Offline.";
+    }
+
+    private static BitmapImage? LoadCosmeticPreview(string? username, string kind)
+    {
+        var path = string.IsNullOrWhiteSpace(username) ? null : LocalSkinServer.GetLocalCosmeticPath(username, kind);
+        if (path == null) return null;
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.UriSource = new Uri(path, UriKind.Absolute);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch { return null; }
+    }
+
     private async Task UploadCloudAssetAsync(string kind)
     {
         var dialog = new OpenFileDialog { Title = kind == "skin" ? "Выберите PNG скин" : "Выберите PNG плащ", Filter = "PNG (*.png)|*.png", CheckFileExists = true };
@@ -2467,6 +2593,7 @@ del ""%~f0"" >nul 2>&1
         {
             await _cloud.UploadPngAsync(CloudUrlBox.Text, kind, dialog.FileName);
             CloudStatusText.Text = $"{(kind == "skin" ? "Скин" : "Плащ")} загружен в KS System.";
+            RefreshCosmeticsPreview();
         }
         catch (Exception ex) { CloudStatusText.Text = ex.Message; }
     }
@@ -3281,6 +3408,7 @@ del ""%~f0"" >nul 2>&1
         });
         RefreshFriendsUi();
         RefreshLocalServersUi();
+        RefreshCosmeticsPreview();
     }
 
     private (string Username, string AccountSystem, FriendPresence Presence) GetMyCurrentPresence()
@@ -3317,11 +3445,15 @@ del ""%~f0"" >nul 2>&1
         {
             IsOnline = true,
             IsPlaying = (_runningGameProcess != null && !_runningGameProcess.HasExited) || runningServer != null,
-            ServerName = runningServer?.Name,
-            ServerIp = runningServer != null ? (!string.IsNullOrWhiteSpace(_publicIp) ? _publicIp : FriendsService.GetLocalLanIp()) : null,
-            ServerPort = runningServer?.Port ?? 25565,
-            GameVersion = runningServer?.Version ?? (VersionBox?.SelectedItem as MinecraftVersion)?.Id ?? "1.20.4",
-            Loader = runningServer?.Core ?? (GameLoaderBox?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "vanilla",
+            ServerName = runningServer?.Name ?? _joinedServerHost,
+            ServerIp = runningServer != null
+                ? (_localServers.IsExternallyAccessible && !string.IsNullOrWhiteSpace(_localServers.ExternalHost)
+                    ? _localServers.ExternalHost
+                    : FriendsService.GetLocalLanIp())
+                : _joinedServerHost,
+            ServerPort = runningServer?.Port ?? (_joinedServerHost != null ? _joinedServerPort : 25565),
+            GameVersion = runningServer?.Version ?? _runningGameVersion ?? (VersionBox?.SelectedItem as MinecraftVersion)?.Id ?? "1.20.4",
+            Loader = runningServer?.Core ?? _runningGameLoader ?? (GameLoaderBox?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "vanilla",
             IsLocalHostedServer = runningServer != null
         };
         return (username, system, presence);
@@ -3438,10 +3570,18 @@ del ""%~f0"" >nul 2>&1
 
     private async void RefreshFriends_Click(object sender, RoutedEventArgs e)
     {
-        StatusText.Text = "Обновление статусов друзей...";
-        await _friends.SyncCloudNowAsync();
-        RefreshFriendsUi();
-        StatusText.Text = "Список друзей обновлён.";
+        try
+        {
+            StatusText.Text = "Обновление статусов друзей...";
+            await _friends.SyncCloudNowAsync();
+            RefreshFriendsUi();
+            StatusText.Text = "Список друзей обновлён.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Не удалось обновить список друзей.";
+            ConfirmDialog.ShowError(this, "KS Friends недоступен", ex.Message);
+        }
     }
 
     private async void AddFriend_Click(object sender, RoutedEventArgs e)
@@ -3522,26 +3662,37 @@ del ""%~f0"" >nul 2>&1
     private async void RemoveFriend_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not FriendProfile friend) return;
-        await _friends.RemoveFriendAsync(friend.FriendId, _elyWorkerUrl);
-        RefreshFriendsUi();
-        StatusText.Text = $"Друг {friend.Username} удалён.";
+        try
+        {
+            await _friends.RemoveFriendAsync(friend.FriendId, _elyWorkerUrl);
+            RefreshFriendsUi();
+            StatusText.Text = $"Друг {friend.Username} удалён.";
+        }
+        catch (Exception ex)
+        {
+            ConfirmDialog.ShowError(this, "Не удалось удалить друга", ex.Message);
+        }
     }
 
     private async void InviteFriend_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not FriendProfile friend) return;
-        var my = GetMyCurrentPresence();
-        var hostIp = !string.IsNullOrWhiteSpace(_publicIp) ? _publicIp : my.Presence.ServerIp;
-        if (string.IsNullOrWhiteSpace(hostIp))
+        try
         {
-            ConfirmDialog.ShowInfo(this, "Нет активного сервера", "Запустите локальный сервер во вкладке «Серверы», чтобы позвать друга на него.");
-            return;
+            var my = GetMyCurrentPresence();
+            var hostIp = my.Presence.ServerIp;
+            if (string.IsNullOrWhiteSpace(hostIp))
+            {
+                ConfirmDialog.ShowInfo(this, "Нет активного сервера", "Запустите локальный сервер во вкладке «Серверы», чтобы позвать друга на него.");
+                return;
+            }
+            my.Presence.ServerIp = hostIp;
+            var invite = await _friends.SendInviteAsync(friend, my.Username, my.AccountSystem, my.Presence, _elyWorkerUrl);
+            var inviteCode = FriendsService.EncodeInviteCode(invite);
+            Clipboard.SetText(inviteCode);
+            StatusText.Text = $"Приглашение для {friend.Username} отправлено (в сеть и LAN), а код KSINV скопирован в буфер!";
         }
-        my.Presence.ServerIp = hostIp;
-        var invite = await _friends.SendInviteAsync(friend, my.Username, my.AccountSystem, my.Presence, _elyWorkerUrl);
-        var inviteCode = FriendsService.EncodeInviteCode(invite);
-        Clipboard.SetText(inviteCode);
-        StatusText.Text = $"Приглашение для {friend.Username} отправлено (в сеть и LAN), а код KSINV скопирован в буфер!";
+        catch (Exception ex) { ConfirmDialog.ShowError(this, "Не удалось отправить приглашение", ex.Message); }
     }
 
     private async void JoinFriend_Click(object sender, RoutedEventArgs e)
@@ -3726,7 +3877,8 @@ del ""%~f0"" >nul 2>&1
         var isThisRunning = _localServers.IsRunning && _localServers.RunningServer?.Id == _selectedLocalServer.Id;
         SelectedServerTitle.Text = $"{_selectedLocalServer.Name} ({_selectedLocalServer.Core.ToUpperInvariant()} {_selectedLocalServer.Version})";
         SelectedServerStatus.Text = isThisRunning
-            ? $"Статус: ЗАПУЩЕН на порту {_selectedLocalServer.Port} • {_selectedLocalServer.ModeBadge} • {_selectedLocalServer.RamMb / 1024} ГБ ОЗУ"
+            ? $"Статус: ЗАПУЩЕН на порту {_selectedLocalServer.Port} • {_selectedLocalServer.ModeBadge} • {_selectedLocalServer.RamMb / 1024} ГБ ОЗУ" +
+              (_localServers.IsExternallyAccessible ? $" • Интернет: {_localServers.ExternalAddress ?? "порт открыт, внешний IP не определён"}" : " • Только локальная сеть")
             : $"Статус: остановлен • {_selectedLocalServer.Summary}";
 
         StartServerBtn.IsEnabled = !_localServers.IsRunning;
@@ -3749,7 +3901,8 @@ del ""%~f0"" >nul 2>&1
             var version = (ServerVersionBox.SelectedItem as MinecraftVersion)?.Id ?? "1.20.4";
             var core = (ServerCoreBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "vanilla";
             var ramMb = int.TryParse((ServerRamBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out var r) ? r : 2048;
-            var port = int.TryParse(ServerPortBox.Text.Trim(), out var p) ? p : 25565;
+            if (!int.TryParse(ServerPortBox.Text.Trim(), out var port) || port is < 1 or > 65535)
+                throw new ArgumentException("Порт должен быть числом от 1 до 65535.");
             var maxPlayers = int.TryParse(ServerMaxPlayersBox.Text.Trim(), out var mp) ? mp : 20;
             var gamemode = (ServerGamemodeBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "survival";
             var difficulty = (ServerDifficultyBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "normal";
@@ -3760,7 +3913,8 @@ del ""%~f0"" >nul 2>&1
                 core: core,
                 ramMb: ramMb,
                 port: port,
-                onlineMode: false,
+                onlineMode: ServerOnlineModeBox.IsChecked == true,
+                allowExternalAccess: ServerExternalAccessBox.IsChecked == true,
                 motd: ServerMotdBox.Text,
                 maxPlayers: maxPlayers,
                 difficulty: difficulty,
@@ -3805,7 +3959,6 @@ del ""%~f0"" >nul 2>&1
     private void SaveSelectedServerSettings_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedLocalServer == null) return;
-        _selectedLocalServer.OnlineMode = false;
         if (int.TryParse((EditServerRamBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out var ram))
             _selectedLocalServer.RamMb = ram;
         _localServers.SaveServerConfig(_selectedLocalServer);
@@ -3816,7 +3969,9 @@ del ""%~f0"" >nul 2>&1
     private void CopyLocalServerIp_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedLocalServer == null) return;
-        var host = !string.IsNullOrWhiteSpace(_publicIp) ? _publicIp : FriendsService.GetLocalLanIp();
+        var host = _localServers.IsExternallyAccessible && !string.IsNullOrWhiteSpace(_localServers.ExternalHost)
+            ? _localServers.ExternalHost
+            : FriendsService.GetLocalLanIp();
         var ip = $"{host}:{_selectedLocalServer.Port}";
         Clipboard.SetText(ip);
         StatusText.Text = $"Адрес сервера скопирован: {ip}";
@@ -3833,8 +3988,15 @@ del ""%~f0"" >nul 2>&1
     private async void InviteFriendsToServer_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedLocalServer == null) return;
+        if (!_localServers.IsRunning || _localServers.RunningServer?.Id != _selectedLocalServer.Id)
+        {
+            ConfirmDialog.ShowInfo(this, "Сервер не запущен", "Сначала запустите выбранный сервер, затем отправляйте приглашение.");
+            return;
+        }
         var my = GetMyCurrentPresence();
-        var hostIp = !string.IsNullOrWhiteSpace(_publicIp) ? _publicIp : FriendsService.GetLocalLanIp();
+        var hostIp = _localServers.IsExternallyAccessible && !string.IsNullOrWhiteSpace(_localServers.ExternalHost)
+            ? _localServers.ExternalHost
+            : FriendsService.GetLocalLanIp();
         var presence = new FriendPresence
         {
             IsOnline = true,

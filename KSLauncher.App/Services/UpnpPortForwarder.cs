@@ -87,6 +87,46 @@ public sealed class UpnpPortForwarder
         }
     }
 
+    public static async Task<(bool Success, string Message)> TryRemovePortForwardAsync(int port, CancellationToken ct = default)
+    {
+        try
+        {
+            var location = await DiscoverIgdLocationAsync(ct);
+            if (string.IsNullOrWhiteSpace(location)) return (false, "роутер не отвечает на UPnP");
+            var xml = await Http.GetStringAsync(location, ct);
+            var doc = XDocument.Parse(xml);
+            var controlUrl = FindControlUrl(doc, location);
+            if (string.IsNullOrWhiteSpace(controlUrl)) return (false, "служба UPnP не найдена");
+
+            var serviceType = xml.Contains("WANPPPConnection:1", StringComparison.OrdinalIgnoreCase)
+                ? "urn:schemas-upnp-org:service:WANPPPConnection:1"
+                : "urn:schemas-upnp-org:service:WANIPConnection:1";
+            var soap = $"""
+                <?xml version="1.0"?>
+                <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+                  <s:Body>
+                    <u:DeletePortMapping xmlns:u="{serviceType}">
+                      <NewRemoteHost></NewRemoteHost>
+                      <NewExternalPort>{port}</NewExternalPort>
+                      <NewProtocol>TCP</NewProtocol>
+                    </u:DeletePortMapping>
+                  </s:Body>
+                </s:Envelope>
+                """;
+            using var req = new HttpRequestMessage(HttpMethod.Post, controlUrl);
+            req.Headers.Add("SOAPAction", $"\"{serviceType}#DeletePortMapping\"");
+            req.Content = new StringContent(soap, Encoding.UTF8, "text/xml");
+            using var resp = await Http.SendAsync(req, ct);
+            return resp.IsSuccessStatusCode
+                ? (true, $"правило порта {port} удалено")
+                : (false, $"роутер отклонил удаление (HTTP {(int)resp.StatusCode})");
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
     private static async Task<string?> DiscoverIgdLocationAsync(CancellationToken ct)
     {
         const string searchMsg =

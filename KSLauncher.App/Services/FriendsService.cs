@@ -327,11 +327,10 @@ public sealed class FriendsService : IDisposable
         List<CloudFriendDto>? matches = null;
         using (var lookupResp = await Http.GetAsync(new Uri(root, $"/v1/friends/lookup?q={Uri.EscapeDataString(query)}"), cancellationToken))
         {
-            if (lookupResp.IsSuccessStatusCode)
-            {
-                var dto = await lookupResp.Content.ReadFromJsonAsync<CloudLookupResponse>(ReadJsonOptions, cancellationToken);
-                matches = dto?.Matches;
-            }
+            if (!lookupResp.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Не удалось найти игрока в KS Friends (HTTP {(int)lookupResp.StatusCode}).");
+            var dto = await lookupResp.Content.ReadFromJsonAsync<CloudLookupResponse>(ReadJsonOptions, cancellationToken);
+            matches = dto?.Matches ?? new List<CloudFriendDto>();
         }
 
         if (matches != null && matches.Count > 1 && code == null)
@@ -353,15 +352,12 @@ public sealed class FriendsService : IDisposable
             targetId = TryNormalizeKsCode(m.FriendId ?? "") ?? code ?? throw new InvalidOperationException("Сервер вернул некорректный ID друга.");
             targetNick = !string.IsNullOrWhiteSpace(m.Username) ? m.Username! : $"Игрок {targetId[3..]}";
         }
-        else if (code != null)
-        {
-            targetId = code;
-            targetNick = $"Игрок {code[3..]}";
-        }
         else
         {
             throw new InvalidOperationException(
-                $"Игрок с ником «{cleanNick}» не найден в сети KS Friends.\nПопросите друга открыть обновлённый лаунчер (v0.3.7) или отправьте запрос по его KS-ID.");
+                code != null
+                    ? $"ID {code} пока не найден. Попросите друга открыть лаунчер и подключиться к KS Friends, затем повторите поиск."
+                    : $"Игрок с ником «{cleanNick}» не найден в сети KS Friends. Попросите друга открыть лаунчер и подключиться к KS Friends.");
         }
 
         if (targetId.Equals(_data.MyFriendCode, StringComparison.OrdinalIgnoreCase))
@@ -394,7 +390,7 @@ public sealed class FriendsService : IDisposable
     public async Task<bool> RespondFriendRequestAsync(string fromFriendId, bool accept, string workerBaseUrl, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(workerBaseUrl) || !Uri.TryCreate(workerBaseUrl.Trim(), UriKind.Absolute, out var root))
-            return false;
+            throw new InvalidOperationException("Не настроен сервер KS Friends.");
 
         using var resp = await Http.PostAsJsonAsync(new Uri(root, "/v1/friends/requests/respond"), new
         {
@@ -430,38 +426,28 @@ public sealed class FriendsService : IDisposable
             toFriendId
         }, cancellationToken);
 
-        if (resp.IsSuccessStatusCode)
-        {
-            var lists = await resp.Content.ReadFromJsonAsync<CloudListsResponse>(ReadJsonOptions, cancellationToken);
-            if (lists != null)
-                ApplyCloudLists(lists, DateTime.UtcNow);
-        }
+        var body = await resp.Content.ReadAsStringAsync(cancellationToken);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Не удалось отменить запрос (HTTP {(int)resp.StatusCode}): {body}");
+        var lists = JsonSerializer.Deserialize<CloudListsResponse>(body, ReadJsonOptions);
+        if (lists != null) ApplyCloudLists(lists, DateTime.UtcNow);
     }
 
     public async Task RemoveFriendAsync(string friendId, string workerBaseUrl, CancellationToken cancellationToken = default)
     {
-        if (!string.IsNullOrWhiteSpace(workerBaseUrl) && Uri.TryCreate(workerBaseUrl.Trim(), UriKind.Absolute, out var root))
+        if (string.IsNullOrWhiteSpace(workerBaseUrl) || !Uri.TryCreate(workerBaseUrl.Trim(), UriKind.Absolute, out var root))
+            throw new InvalidOperationException("Не настроен сервер KS Friends.");
+        using var resp = await Http.PostAsJsonAsync(new Uri(root, "/v1/friends/remove"), new
         {
-            try
-            {
-                using var resp = await Http.PostAsJsonAsync(new Uri(root, "/v1/friends/remove"), new
-                {
-                    myFriendId = _data.MyFriendCode,
-                    targetFriendId = friendId
-                }, cancellationToken);
-                if (resp.IsSuccessStatusCode)
-                {
-                    var lists = await resp.Content.ReadFromJsonAsync<CloudListsResponse>(ReadJsonOptions, cancellationToken);
-                    if (lists != null)
-                    {
-                        ApplyCloudLists(lists, DateTime.UtcNow);
-                        return;
-                    }
-                }
-            }
-            catch { }
-        }
-        RemoveFriend(friendId);
+            myFriendId = _data.MyFriendCode,
+            targetFriendId = friendId
+        }, cancellationToken);
+        var body = await resp.Content.ReadAsStringAsync(cancellationToken);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Не удалось удалить друга (HTTP {(int)resp.StatusCode}): {body}");
+        var lists = JsonSerializer.Deserialize<CloudListsResponse>(body, ReadJsonOptions);
+        if (lists == null) throw new InvalidOperationException("KS Friends вернул пустой ответ.");
+        ApplyCloudLists(lists, DateTime.UtcNow);
     }
 
     public FriendProfile AddFriend(string identifier)
@@ -775,10 +761,14 @@ public sealed class FriendsService : IDisposable
         };
 
         using var response = await Http.PostAsJsonAsync(new Uri(root, "/v1/friends/sync"), payload, cancellationToken);
-        if (!response.IsSuccessStatusCode) return;
+        if (!response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            throw new InvalidOperationException($"Не удалось обновить KS Friends (HTTP {(int)response.StatusCode}): {body}");
+        }
 
         var syncRes = await response.Content.ReadFromJsonAsync<CloudListsResponse>(ReadJsonOptions, cancellationToken);
-        if (syncRes == null) return;
+        if (syncRes == null) throw new InvalidOperationException("KS Friends вернул пустой ответ.");
 
         ApplyCloudLists(syncRes, DateTime.UtcNow);
     }
@@ -951,19 +941,26 @@ public sealed class FriendsService : IDisposable
             var targets = target != null
                 ? new[] { target.FriendId }
                 : Friends.Select(f => f.FriendId).ToArray();
+            var failedTargets = new List<string>();
             foreach (var tid in targets)
             {
                 try
                 {
-                    await Http.PostAsJsonAsync(new Uri(root, "/v1/friends/invite"), new
+                    using var response = await Http.PostAsJsonAsync(new Uri(root, "/v1/friends/invite"), new
                     {
                         toFriendId = tid,
                         invite
                     });
+                    if (!response.IsSuccessStatusCode)
+                        failedTargets.Add(tid);
                 }
-                catch { }
+                catch { failedTargets.Add(tid); }
             }
+            if (failedTargets.Count > 0)
+                throw new InvalidOperationException($"Не удалось доставить приглашение игрокам: {string.Join(", ", failedTargets)}.");
         }
+        else if (target != null)
+            throw new InvalidOperationException("Не настроен адрес сервера KS Friends.");
 
         return invite;
     }

@@ -311,7 +311,7 @@
                   <DockPanel LastChildFill="False" Margin="0,0,0,16">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                       <Border Background="{DynamicResource Accent}" Width="10" Height="10" CornerRadius="5" Margin="0,0,10,0"/>
-                      <TextBlock Text="KS Launcher v0.4.3 • Свежее обновление" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF"/>
+                      <TextBlock Text="KS Launcher v0.4.4 • Свежее обновление" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF"/>
                     </StackPanel>
                     <Border Background="#1C2923" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="8" Padding="10,4" DockPanel.Dock="Right">
                       <TextBlock Text="Что нового" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
@@ -754,7 +754,28 @@
                   <WrapPanel>
                     <Button Content="Загрузить скин" Click="UploadSkin_Click"/>
                     <Button Content="Загрузить плащ" Margin="8,0,0,0" Click="UploadCape_Click"/>
+                    <Button Content="Обновить косметику" Margin="8,0,0,0" Click="RefreshCosmetics_Click"/>
                   </WrapPanel>
+                  <TextBlock x:Name="CosmeticsPreviewStatus" Text="Войдите в KS System, чтобы загрузить свои скины." Foreground="{StaticResource Muted}" Margin="0,12,0,8" TextWrapping="Wrap"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Border Background="#181D1B" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,6,0">
+                      <StackPanel>
+                        <TextBlock Text="Скин (64×64)" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <Border Height="180" Background="#101411" CornerRadius="6" Padding="8">
+                          <Image x:Name="SkinPreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                        </Border>
+                      </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Background="#181D1B" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="10" Padding="10" Margin="6,0,0,0">
+                      <StackPanel>
+                        <TextBlock Text="Плащ (64×32)" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <Border Height="180" Background="#101411" CornerRadius="6" Padding="8">
+                          <Image x:Name="CapePreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                        </Border>
+                      </StackPanel>
+                    </Border>
+                  </Grid>
                 </StackPanel>
               </Border>
 
@@ -793,7 +814,7 @@
                     <DockPanel LastChildFill="False">
                       <TextBlock Text="ОБНОВЛЕНИЕ ЛАУНЧЕРА" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                       <Border Background="#1A2D23" BorderBrush="#2F4C3B" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Версия v0.4.3" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
+                        <TextBlock Text="Версия v0.4.4" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
                       </Border>
                     </DockPanel>
                     <TextBlock x:Name="UpdateStatusText" Text="Обновляйте лаунчер в 1 клик прямо из настроек без необходимости повторно скачивать установщик." 
@@ -1168,7 +1189,7 @@
                   <DockPanel LastChildFill="False" Margin="0,0,0,12">
                     <StackPanel>
                       <TextBlock Text="Локальный хостинг серверов" FontSize="20" FontWeight="Bold"/>
-                      <TextBlock Text="Создайте сервер на ПК (2–4+ ГБ ОЗУ). Подключение работает для любых аккаунтов (Microsoft, Ely.by, KS, Offline) и из других стран (UPnP)." Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap"/>
+                      <TextBlock Text="Создайте сервер на своём ПК. По умолчанию он доступен только в локальной сети; внешний доступ через UPnP можно включить отдельно." Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap"/>
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="12,0,0,0">
                       <TextBlock x:Name="PublicIpText" Text="Внешний IP: определение..." Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right"/>
@@ -1237,7 +1258,9 @@
                     <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                       <CheckBox x:Name="ServerPvpBox" Content="PvP" IsChecked="True" Margin="0,0,16,0"/>
                       <CheckBox x:Name="ServerWhitelistBox" Content="Белый список (Whitelist)" IsChecked="False" Margin="0,0,16,0"/>
-                      <TextBlock Text="✓ Вход открыт для всех аккаунтов (Microsoft, Ely.by, KS, Offline)" FontSize="12" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                      <CheckBox x:Name="ServerExternalAccessBox" Content="Разрешить подключение из интернета (UPnP)" IsChecked="False" Margin="0,0,16,0" ToolTip="Открывает порт сервера на роутере, пока этот сервер запущен."/>
+                      <CheckBox x:Name="ServerOnlineModeBox" Content="Проверять лицензию Microsoft (online-mode)" IsChecked="True" Margin="0,0,16,0" ToolTip="Если выключить, можно заходить с KS/Offline/Ely.by, но имена игроков на сервере не подтверждаются."/>
+                      <TextBlock Text="Offline mode позволяет выдавать себя за другое имя. Отключайте проверку только если это действительно нужно." FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                     </WrapPanel>
                     <Button Content="+ Создать сервер" Background="{DynamicResource Accent}" Foreground="#FFFFFF" BorderBrush="{DynamicResource Accent}" Padding="16,10" DockPanel.Dock="Right" Click="CreateLocalServer_Click"/>
                   </DockPanel>

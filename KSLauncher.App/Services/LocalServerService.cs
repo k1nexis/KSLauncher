@@ -14,7 +14,8 @@ public sealed class LocalServerConfig
     public string Core { get; set; } = "vanilla"; // vanilla | paper | fabric
     public int RamMb { get; set; } = 2048;
     public int Port { get; set; } = 25565;
-    public bool OnlineMode { get; set; } = false; // false = Пиратский (Offline/Ely/KS), true = Лицензия
+    public bool OnlineMode { get; set; } = true;
+    public bool AllowExternalAccess { get; set; }
     public string Motd { get; set; } = "Локальный сервер KS Launcher";
     public int MaxPlayers { get; set; } = 20;
     public string Difficulty { get; set; } = "normal";
@@ -25,7 +26,7 @@ public sealed class LocalServerConfig
 
     public string FolderPath { get; set; } = "";
 
-    public string ModeBadge => "Все аккаунты";
+    public string ModeBadge => OnlineMode ? "Microsoft auth" : "Offline mode · ник не подтверждается";
     public string Summary => $"{Core.ToUpperInvariant()} {Version} • {RamMb / 1024} ГБ ОЗУ • Порт {Port}";
 }
 
@@ -40,12 +41,16 @@ public sealed class LocalServerService : IDisposable
 
     private Process? _runningProcess;
     private LocalServerConfig? _runningServer;
+    private int? _forwardedPort;
 
     public event Action<string>? ConsoleLineReceived;
     public event Action? ServerStateChanged;
 
     public bool IsRunning => _runningProcess != null && !_runningProcess.HasExited;
     public LocalServerConfig? RunningServer => IsRunning ? _runningServer : null;
+    public bool IsExternallyAccessible => IsRunning && _forwardedPort.HasValue;
+    public string? ExternalHost { get; private set; }
+    public string? ExternalAddress { get; private set; }
 
     static LocalServerService()
     {
@@ -87,6 +92,7 @@ public sealed class LocalServerService : IDisposable
         int ramMb,
         int port,
         bool onlineMode,
+        bool allowExternalAccess,
         string motd,
         int maxPlayers,
         string difficulty,
@@ -115,8 +121,9 @@ public sealed class LocalServerService : IDisposable
             Version = version.Trim(),
             Core = core.Trim().ToLowerInvariant(),
             RamMb = Math.Clamp(ramMb, 1024, 32768),
-            Port = port is > 0 and <= 65535 ? port : 25565,
+            Port = port is > 0 and <= 65535 ? port : throw new ArgumentOutOfRangeException(nameof(port), "Порт должен быть в диапазоне 1–65535."),
             OnlineMode = onlineMode,
+            AllowExternalAccess = allowExternalAccess,
             Motd = string.IsNullOrWhiteSpace(motd) ? "Локальный сервер KS Launcher" : motd.Trim(),
             MaxPlayers = Math.Clamp(maxPlayers, 1, 200),
             Difficulty = difficulty,
@@ -269,17 +276,31 @@ public sealed class LocalServerService : IDisposable
             throw new InvalidOperationException("Другой локальный сервер уже запущен.");
 
         ClearConsole();
-        cfg.OnlineMode = false; // Всегда разрешаем вход с Microsoft, Ely.by, KS System и Offline
         SaveServerConfig(cfg);
         await EnsureServerJarAsync(cfg, onStatus, ct);
 
-        _ = Task.Run(async () =>
+        _forwardedPort = null;
+        ExternalHost = null;
+        ExternalAddress = null;
+        if (cfg.AllowExternalAccess)
         {
             var (ok, msg) = await UpnpPortForwarder.TryForwardPortAsync(cfg.Port, $"KSLauncher {cfg.Name}");
             AppendConsole(ok
                 ? $"[KS Network] {msg} — друзья из других стран могут подключаться по внешнему IP."
                 : $"[KS Network] {msg}");
-        });
+            if (ok)
+            {
+                _forwardedPort = cfg.Port;
+                var publicIp = await UpnpPortForwarder.GetPublicIpAsync(ct);
+                if (!string.IsNullOrWhiteSpace(publicIp))
+                {
+                    ExternalHost = publicIp;
+                    ExternalAddress = $"{publicIp}:{cfg.Port}";
+                }
+            }
+        }
+        else
+            AppendConsole("[KS Network] Сервер доступен только в локальной сети. Включите внешний доступ в настройках сервера для друзей из интернета.");
 
         var javaBin = !string.IsNullOrWhiteSpace(javaExePath) && File.Exists(javaExePath)
             ? javaExePath
@@ -321,11 +342,18 @@ public sealed class LocalServerService : IDisposable
             AppendConsole($"[KS Server] Сервер остановлен (код {process.ExitCode}).");
             _runningProcess = null;
             _runningServer = null;
+            _ = CloseExternalAccessAsync();
             ServerStateChanged?.Invoke();
         };
 
         AppendConsole($"[KS Server] Запуск «{cfg.Name}» ({cfg.Core} {cfg.Version}, {cfg.RamMb} МБ ОЗУ, {cfg.ModeBadge})...");
-        process.Start();
+        try { process.Start(); }
+        catch
+        {
+            process.Dispose();
+            await CloseExternalAccessAsync();
+            throw;
+        }
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
@@ -352,7 +380,11 @@ public sealed class LocalServerService : IDisposable
     public async Task StopServerAsync()
     {
         var proc = _runningProcess;
-        if (proc == null || proc.HasExited) return;
+        if (proc == null || proc.HasExited)
+        {
+            await CloseExternalAccessAsync();
+            return;
+        }
 
         AppendConsole("[KS Server] Отправка команды stop...");
         try
@@ -362,12 +394,26 @@ public sealed class LocalServerService : IDisposable
         }
         catch { }
 
-        var exited = await Task.Run(() => proc.WaitForExit(8000));
+        var exited = await Task.Run(() => proc.WaitForExit(60_000));
         if (!exited && !proc.HasExited)
         {
             AppendConsole("[KS Server] Принудительное завершение процесса...");
             try { proc.Kill(entireProcessTree: true); } catch { }
         }
+        await CloseExternalAccessAsync();
+    }
+
+    private async Task CloseExternalAccessAsync()
+    {
+        var port = _forwardedPort;
+        _forwardedPort = null;
+        ExternalAddress = null;
+        ExternalHost = null;
+        if (port is not int forwardedPort) return;
+        var (ok, message) = await UpnpPortForwarder.TryRemovePortForwardAsync(forwardedPort);
+        AppendConsole(ok
+            ? $"[KS Network] Внешнее правило для порта {forwardedPort} закрыто."
+            : $"[KS Network] Не удалось удалить правило UPnP: {message}");
     }
 
     public string GetConsoleText()
@@ -393,11 +439,7 @@ public sealed class LocalServerService : IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            if (_runningProcess != null && !_runningProcess.HasExited)
-                _runningProcess.Kill(entireProcessTree: true);
-        }
-        catch { }
+        if (IsRunning) _ = StopServerAsync();
+        else _ = CloseExternalAccessAsync();
     }
 }

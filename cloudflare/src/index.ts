@@ -558,6 +558,24 @@ export default {
         await env.DB.prepare('INSERT INTO cosmetics(id,user_id,kind,object_key,content_type,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET object_key=excluded.object_key,created_at=excluded.created_at').bind(randomId(),claims.sub,kind,key,'image/png',Date.now()).run();
         return json({kind,url:`/v1/cosmetics/${kind}/${claims.sub}`},201);
       }
+      const publicCosmetic=url.pathname.match(/^\/v1\/cosmetics\/by-username\/([A-Za-z0-9_]{3,32})\/(skin|cape)$/);
+      if (publicCosmetic && request.method==='GET') {
+        const username=publicCosmetic[1], kind=publicCosmetic[2];
+        const user=await env.DB.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').bind(username).first<{id:string}>();
+        if (!user) return json({error:'Не найдено'},404);
+        const row=await env.DB.prepare('SELECT object_key FROM cosmetics WHERE user_id=? AND kind=?').bind(user.id,kind).first<{object_key:string}>();
+        if (!row) return json({error:'Не найдено'},404);
+        if (row.object_key.startsWith('data:image/png;base64,')) {
+          const binary=atob(row.object_key.slice('data:image/png;base64,'.length));
+          const bytes=new Uint8Array(binary.length);
+          for(let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
+          return new Response(bytes,{headers:{'content-type':'image/png','cache-control':'public, max-age=300','x-content-type-options':'nosniff'}});
+        }
+        if (!env.ASSETS) return json({error:'Косметика временно недоступна без R2'},503);
+        const object=await env.ASSETS.get(row.object_key);
+        if (!object) return json({error:'Не найдено'},404);
+        return new Response(object.body,{headers:{'content-type':'image/png','cache-control':'public, max-age=300','x-content-type-options':'nosniff'}});
+      }
       const asset=url.pathname.match(/^\/v1\/cosmetics\/(skin|cape)\/([\w-]+)$/);
       if(asset && request.method==='GET') {
         const kind=asset[1], owner=asset[2];
@@ -1035,6 +1053,11 @@ async function askKsSupportAi(env: Env, question: string): Promise<string> {
         if (fromId === toId) return json({ error: 'Нельзя добавить собственный KS Friend ID в друзья.' }, 400);
 
         const now = Date.now();
+        const profiles = await env.DB.prepare(
+          'SELECT friend_id FROM friend_profiles WHERE friend_id IN (?, ?)'
+        ).bind(fromId, toId).all<{ friend_id: string }>();
+        if ((profiles.results || []).length !== 2)
+          return json({ error: 'Один из игроков ещё не подключился к KS Friends.' }, 404);
         const existingFriend = await env.DB.prepare(
           'SELECT 1 FROM friendships WHERE owner_id = ? AND friend_id = ?'
         ).bind(fromId, toId).first();
@@ -1078,8 +1101,11 @@ async function askKsSupportAi(env: Env, question: string): Promise<string> {
         if (!myId || !fromId || !action) return json({ error: 'Некорректные параметры запроса' }, 400);
 
         const now = Date.now();
-        await env.DB.prepare('DELETE FROM friend_requests WHERE (from_friend_id = ? AND to_friend_id = ?) OR (from_friend_id = ? AND to_friend_id = ?)')
-          .bind(fromId, myId, myId, fromId).run();
+        const pending = await env.DB.prepare(
+          "SELECT id FROM friend_requests WHERE from_friend_id = ? AND to_friend_id = ? AND status = 'pending'"
+        ).bind(fromId, myId).first<{ id: string }>();
+        if (!pending) return json({ error: 'Входящий запрос уже обработан или не существует.' }, 404);
+        await env.DB.prepare('DELETE FROM friend_requests WHERE id = ?').bind(pending.id).run();
 
         if (action === 'accept') {
           await env.DB.prepare('INSERT OR IGNORE INTO friendships (owner_id, friend_id, created_at) VALUES (?, ?, ?), (?, ?, ?)')
@@ -1142,6 +1168,10 @@ async function askKsSupportAi(env: Env, question: string): Promise<string> {
         if (!toId || !fromId || !invite || typeof invite !== 'object') {
           return json({ error: 'Некорректные данные приглашения' }, 400);
         }
+        const friendship = await env.DB.prepare(
+          'SELECT 1 FROM friendships WHERE owner_id = ? AND friend_id = ?'
+        ).bind(fromId, toId).first();
+        if (!friendship) return json({ error: 'Приглашать можно только подтверждённых друзей.' }, 403);
         const id = typeof invite.Id === 'string' && invite.Id ? invite.Id.slice(0, 32) : randomId().slice(0, 12);
         const fromUsername = String(invite.FromUsername ?? invite.fromUsername ?? 'Player').slice(0, 32);
         const fromSystem = String(invite.FromAccountSystem ?? invite.fromAccountSystem ?? 'Offline').slice(0, 24);

@@ -17,6 +17,7 @@ public sealed class LocalSkinServer : IDisposable
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(5) };
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
+    private Uri? _cosmeticsApiBaseUrl;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}/";
@@ -27,21 +28,31 @@ public sealed class LocalSkinServer : IDisposable
 
     public static void SaveLocalCosmetic(string username, string kind, byte[] pngBytes)
     {
-        if (string.IsNullOrWhiteSpace(username)) return;
-        var dir = Path.Combine(CosmeticsRoot, username.ToLowerInvariant());
+        if (string.IsNullOrWhiteSpace(username) || kind is not ("skin" or "cape")) return;
+        var safeUsername = new string(username.Where(c => char.IsAsciiLetterOrDigit(c) || c == '_').ToArray());
+        if (safeUsername.Length is < 3 or > 32) return;
+        var dir = Path.Combine(CosmeticsRoot, safeUsername.ToLowerInvariant());
         Directory.CreateDirectory(dir);
-        File.WriteAllBytes(Path.Combine(dir, $"{kind}.png"), pngBytes);
+        var path = Path.Combine(dir, $"{kind}.png");
+        var tempPath = path + ".tmp";
+        File.WriteAllBytes(tempPath, pngBytes);
+        File.Move(tempPath, path, overwrite: true);
     }
 
     public static string? GetLocalCosmeticPath(string username, string kind)
     {
-        if (string.IsNullOrWhiteSpace(username)) return null;
-        var path = Path.Combine(CosmeticsRoot, username.ToLowerInvariant(), $"{kind}.png");
+        if (string.IsNullOrWhiteSpace(username) || kind is not ("skin" or "cape")) return null;
+        var safeUsername = new string(username.Where(c => char.IsAsciiLetterOrDigit(c) || c == '_').ToArray());
+        if (safeUsername.Length is < 3 or > 32) return null;
+        var path = Path.Combine(CosmeticsRoot, safeUsername.ToLowerInvariant(), $"{kind}.png");
         return File.Exists(path) ? path : null;
     }
 
-    public void EnsureStarted()
+    public void EnsureStarted(string? cosmeticsApiBaseUrl = null)
     {
+        if (Uri.TryCreate(cosmeticsApiBaseUrl?.Trim(), UriKind.Absolute, out var apiUri) &&
+            (apiUri.Scheme == Uri.UriSchemeHttps || apiUri.IsLoopback))
+            _cosmeticsApiBaseUrl = new Uri(apiUri.ToString().TrimEnd('/') + "/", UriKind.Absolute);
         if (_listener != null && _listener.IsListening) return;
 
         Port = FindFreePort();
@@ -155,8 +166,15 @@ public sealed class LocalSkinServer : IDisposable
                 using var reader = new StreamReader(ctx.Request.InputStream);
                 var body = await reader.ReadToEndAsync();
                 var names = JsonSerializer.Deserialize<string[]>(body) ?? [];
+                using var gate = new SemaphoreSlim(8, 8);
+                await Task.WhenAll(names.Take(100).Select(async name =>
+                {
+                    await gate.WaitAsync();
+                    try { await SyncPublicCosmeticsAsync(name); }
+                    finally { gate.Release(); }
+                }));
                 var result = new List<object>();
-                foreach (var name in names)
+                foreach (var name in names.Take(100))
                 {
                     if (HasAnyLocalCosmetic(name))
                     {
@@ -220,6 +238,29 @@ public sealed class LocalSkinServer : IDisposable
                 new { name = "textures", value = payloadB64 }
             }
         };
+    }
+
+    private async Task SyncPublicCosmeticsAsync(string username)
+    {
+        var apiRoot = _cosmeticsApiBaseUrl;
+        if (apiRoot == null || string.IsNullOrWhiteSpace(username) || username.Length > 32 ||
+            username.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_')) return;
+
+        foreach (var kind in new[] { "skin", "cape" })
+        {
+            if (GetLocalCosmeticPath(username, kind) != null) continue;
+            try
+            {
+                var uri = new Uri(apiRoot, $"v1/cosmetics/by-username/{Uri.EscapeDataString(username)}/{kind}");
+                using var response = await Http.GetAsync(uri);
+                if (!response.IsSuccessStatusCode) continue;
+                var bytes = await response.Content.ReadAsByteArrayAsync();
+                if (bytes.Length is < 8 or > 4 * 1024 * 1024 ||
+                    !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) continue;
+                SaveLocalCosmetic(username, kind, bytes);
+            }
+            catch { }
+        }
     }
 
     private static bool HasAnyLocalCosmetic(string username) =>

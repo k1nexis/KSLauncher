@@ -14,6 +14,12 @@ public sealed class CloudAccountService
     public string? AccessToken { get; private set; }
     public string? Username { get; private set; }
 
+    public void RestoreSession(string? accessToken, string? username)
+    {
+        AccessToken = string.IsNullOrWhiteSpace(accessToken) ? null : accessToken;
+        Username = string.IsNullOrWhiteSpace(username) ? null : username;
+    }
+
     public async Task<string> LoginAsync(string baseUrl, string email, string password, CancellationToken cancellationToken = default)
         => await AuthenticateAsync(baseUrl, "/v1/auth/login", new { email, password }, cancellationToken);
 
@@ -58,30 +64,44 @@ public sealed class CloudAccountService
         }
     }
 
-    public async Task SyncLocalCosmeticsAsync(string baseUrl, CancellationToken cancellationToken = default)
+    public async Task<int> SyncLocalCosmeticsAsync(string baseUrl, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(AccessToken) || string.IsNullOrWhiteSpace(Username)) return;
-        try
+        if (string.IsNullOrWhiteSpace(AccessToken) || string.IsNullOrWhiteSpace(Username))
+            throw new InvalidOperationException("Сначала войдите в KS System.");
+
+        var root = NormalizeBaseUrl(baseUrl);
+        using var req = new HttpRequestMessage(HttpMethod.Get, new Uri(root, "/v1/me"));
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
+        using var resp = await Client.SendAsync(req, cancellationToken);
+        if (!resp.IsSuccessStatusCode)
         {
-            var root = NormalizeBaseUrl(baseUrl);
-            using var req = new HttpRequestMessage(HttpMethod.Get, new Uri(root, "/v1/account/me"));
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
-            using var resp = await Client.SendAsync(req, cancellationToken);
-            if (!resp.IsSuccessStatusCode) return;
-
-            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cancellationToken));
-            if (!doc.RootElement.TryGetProperty("cosmetics", out var items)) return;
-
-            foreach (var item in items.EnumerateArray())
-            {
-                var kind = item.GetProperty("kind").GetString();
-                var urlPath = item.GetProperty("url").GetString();
-                if (string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(urlPath)) continue;
-                var bytes = await Client.GetByteArrayAsync(new Uri(root, urlPath), cancellationToken);
-                LocalSkinServer.SaveLocalCosmetic(Username, kind, bytes);
-            }
+            var body = await resp.Content.ReadAsStringAsync(cancellationToken);
+            throw new InvalidOperationException($"Не удалось получить косметику из KS System (HTTP {(int)resp.StatusCode}): {body}");
         }
-        catch { }
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cancellationToken));
+        if (!doc.RootElement.TryGetProperty("cosmetics", out var items) || items.ValueKind != JsonValueKind.Array)
+            return 0;
+
+        var downloaded = 0;
+        foreach (var item in items.EnumerateArray())
+        {
+            if (!item.TryGetProperty("kind", out var kindProp) || !item.TryGetProperty("url", out var urlProp)) continue;
+            var kind = kindProp.GetString();
+            var urlPath = urlProp.GetString();
+            if (kind is not ("skin" or "cape") || string.IsNullOrWhiteSpace(urlPath)) continue;
+            var assetUri = Uri.TryCreate(urlPath, UriKind.Absolute, out var absolute)
+                ? absolute
+                : new Uri(root, urlPath);
+            if (assetUri.Scheme != Uri.UriSchemeHttps && !assetUri.IsLoopback)
+                throw new InvalidOperationException("API вернул небезопасный адрес файла косметики.");
+            var bytes = await Client.GetByteArrayAsync(assetUri, cancellationToken);
+            if (bytes.Length is < 8 or > 4 * 1024 * 1024 || !bytes.AsSpan(0, 8).SequenceEqual(PngSignature))
+                throw new InvalidOperationException($"Файл {kind} из KS System повреждён или не является PNG.");
+            LocalSkinServer.SaveLocalCosmetic(Username, kind, bytes);
+            downloaded++;
+        }
+        return downloaded;
     }
 
     public async Task LogoutAsync(string baseUrl, CancellationToken cancellationToken = default)
