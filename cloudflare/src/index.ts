@@ -664,32 +664,8 @@ export default {
         return json({ ok: true });
       }
 
-      if (url.pathname === '/v1/admin/password' && request.method === 'POST') {
-        const admin = await authenticateAdmin(request, env);
-        if (!admin) return json({ error: 'Требуется авторизация администратора' }, 401);
-
-        const body = await request.json() as { currentPassword?: unknown; newPassword?: unknown };
-        if (typeof body.currentPassword !== 'string' || typeof body.newPassword !== 'string') {
-          return json({ error: 'Укажите текущий и новый пароль' }, 400);
-        }
-        if (body.newPassword.length < 10 || body.newPassword.length > 128) {
-          return json({ error: 'Новый пароль должен быть от 10 до 128 символов' }, 400);
-        }
-        if (!(await verifyAdminPassword(body.currentPassword, env))) {
-          return json({ error: 'Текущий пароль указан неверно' }, 401);
-        }
-
-        const salt = crypto.getRandomValues(new Uint8Array(16));
-        const digest = await hashPassword(body.newPassword, salt);
-        await env.DB.prepare(`
-          INSERT INTO admin_credentials (id, salt, hash, updated_at)
-          VALUES ('primary', ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET salt = excluded.salt, hash = excluded.hash, updated_at = excluded.updated_at
-        `).bind(b64url(salt), b64url(digest), Date.now()).run();
-
-        // Инвалидируем все остальные сессии администратора
-        await env.DB.prepare('DELETE FROM admin_sessions WHERE id != ?').bind(admin.sid).run();
-        return json({ ok: true });
+      if (url.pathname === '/v1/admin/password') {
+        return json({ error: 'Смена пароля через панель и API отключена владельцем.' }, 410);
       }
 
       // --- РЕАЛЬНАЯ АНАЛИТИКА (TELEMETRY) ---

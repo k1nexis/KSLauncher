@@ -1045,17 +1045,9 @@
       <div class="grid-2">
         <div class="panel-box">
           <div class="panel-header">
-            <div class="panel-title">🔑 Смена мастер-пароля админки</div>
+            <div class="panel-title">🔐 Пароль администратора</div>
           </div>
-          <div class="form-group">
-            <label class="form-label">Текущий пароль</label>
-            <input type="password" id="curPassInput">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Новый мастер-пароль</label>
-            <input type="password" id="newPassInput" placeholder="Минимум 10 символов…">
-          </div>
-          <button class="btn btn-secondary" onclick="changeAdminPassword()">Сохранить новый пароль</button>
+          <p style="font-size:13px;color:var(--text-muted);">Смена пароля через панель отключена. Проверка хранится на сервере в виде salted-хэша.</p>
         </div>
 
         <div class="panel-box">
@@ -2181,31 +2173,6 @@
     }
 
     // --- НАСТРОЙКИ ---
-    async function changeAdminPassword() {
-      const cur = document.getElementById("curPassInput").value.trim();
-      const next = document.getElementById("newPassInput").value.trim();
-      if (!cur) { alert("Введите текущий пароль!"); return; }
-      if (next.length < 10) { alert("Новый пароль должен содержать минимум 10 символов!"); return; }
-
-      try {
-        const res = await adminFetch("/v1/admin/password", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ currentPassword: cur, newPassword: next })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          alert(data.error || "Не удалось сменить пароль!");
-          return;
-        }
-        alert("Пароль администратора успешно изменён на сервере! Другие активные сессии завершены.");
-        document.getElementById("curPassInput").value = "";
-        document.getElementById("newPassInput").value = "";
-      } catch {
-        alert("Ошибка сети при смене пароля.");
-      }
-    }
-
     function exportData() {
       const blob = new Blob([JSON.stringify(appData, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
