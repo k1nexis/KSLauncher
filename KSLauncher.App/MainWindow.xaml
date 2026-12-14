@@ -136,7 +136,7 @@
     <Border Grid.Column="0" Panel.ZIndex="1" Background="{DynamicResource SidebarSurface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="0,0,1,0">
       <DockPanel Margin="20">
         <StackPanel DockPanel.Dock="Top">
-          <StackPanel Orientation="Horizontal" Margin="0,7,0,18">
+          <StackPanel Orientation="Horizontal" Margin="0,7,0,24">
             <Border x:Name="LauncherLogo" Width="52" Height="50" CornerRadius="13" Background="{DynamicResource Accent}">
               <Grid VerticalAlignment="Center" HorizontalAlignment="Center">
                 <TextBlock Text="KS" Foreground="#000000" Opacity="0.35" FontSize="24" FontWeight="Black" Margin="0,2,0,0" HorizontalAlignment="Center"/>
@@ -149,33 +149,22 @@
             </StackPanel>
           </StackPanel>
 
-          <DockPanel Margin="5,0,4,9" LastChildFill="False">
-            <TextBlock Text="БЫСТРЫЙ ДОСТУП" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
-            <TextBlock Text="2× ОТКРЫТЬ" FontSize="9" Foreground="{StaticResource Muted}" DockPanel.Dock="Right" VerticalAlignment="Center"/>
-          </DockPanel>
-          <UniformGrid Columns="2" Margin="-3,0,-3,0">
-            <Button x:Name="NavHomeButton" Tag="0" Style="{StaticResource NavigationTileStyle}" ToolTip="Главная · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
-              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="⌂" Foreground="#FFFFFF" FontSize="25" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Главная" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
-            </Button>
-            <Button x:Name="NavLibraryButton" Tag="1" Style="{StaticResource NavigationTileStyle}" ToolTip="Библиотека · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
-              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="▤" Foreground="#FFFFFF" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Библиотека" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
-            </Button>
-            <Button x:Name="NavModsButton" Tag="2" Style="{StaticResource NavigationTileStyle}" ToolTip="Моды · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
-              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="✦" Foreground="#FFFFFF" FontSize="23" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Моды" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
-            </Button>
-            <Button x:Name="NavAccountsButton" Tag="3" Style="{StaticResource NavigationTileStyle}" ToolTip="Аккаунты · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
-              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="◉" Foreground="#FFFFFF" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Аккаунты" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
-            </Button>
-            <Button x:Name="NavSettingsButton" Tag="4" Style="{StaticResource NavigationTileStyle}" ToolTip="Настройки · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
-              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="⚙" Foreground="#FFFFFF" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Настройки" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
-            </Button>
-            <Button x:Name="NavFriendsButton" Tag="5" Style="{StaticResource NavigationTileStyle}" ToolTip="Друзья · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
-              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="♟" Foreground="#FFFFFF" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><Border x:Name="NavFriendsCountBadge" Grid.Row="0" MinWidth="16" Height="16" CornerRadius="8" Background="{DynamicResource Accent}" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"><TextBlock x:Name="NavFriendsCountText" Text="0" FontSize="9" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,0"/></Border><TextBlock Grid.Row="1" Text="Друзья" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
-            </Button>
-            <Button x:Name="NavServersButton" Tag="6" Style="{StaticResource NavigationTileStyle}" ToolTip="Серверы · дважды нажми, чтобы открыть" MouseDoubleClick="NavigationTile_MouseDoubleClick">
-              <Grid Width="88" Height="72"><Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions><Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Accent}" HorizontalAlignment="Center"><TextBlock Text="▥" Foreground="#FFFFFF" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Grid.Row="1" Text="Серверы" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
-            </Button>
-          </UniformGrid>
+          <Border Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="20" Padding="14,18" Margin="0,2,0,0">
+            <StackPanel HorizontalAlignment="Center">
+              <TextBlock Text="REALM MAP  /  КАРТА МИРОВ" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>
+              <Button x:Name="PortalHubButton" Width="178" Height="174" Margin="0,12,0,8" Background="Transparent" BorderThickness="0" Cursor="Hand" Click="GoHome_Click" ToolTip="Вернуться к карте миров">
+                <Grid Width="166" Height="166">
+                  <Ellipse Width="158" Height="158" Stroke="{DynamicResource Accent}" StrokeThickness="1" Opacity="0.5"/>
+                  <Ellipse Width="124" Height="124" Stroke="{DynamicResource Accent}" StrokeThickness="1.5" StrokeDashArray="2 3" Opacity="0.7"/>
+                  <Ellipse Width="88" Height="88" Stroke="{DynamicResource Accent}" StrokeThickness="2" Opacity="0.9"/>
+                  <Border Width="62" Height="62" CornerRadius="21" Background="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><Border.RenderTransform><RotateTransform Angle="45"/></Border.RenderTransform><TextBlock Text="KS" Foreground="#FFFFFF" FontSize="19" FontWeight="Black" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><RotateTransform Angle="-45"/></TextBlock.RenderTransform></TextBlock></Border>
+                  <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="7" Padding="7,3" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,15"><TextBlock Text="HUB  /  06" FontSize="8" FontWeight="Bold" Foreground="{DynamicResource Accent}"/></Border>
+                </Grid>
+              </Button>
+              <TextBlock Text="ОДИН ЛАУНЧЕР. ШЕСТЬ МИРОВ." FontSize="10" FontWeight="Bold" Foreground="#F4F7F5" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+              <TextBlock Text="Нажми на ядро, чтобы вернуться к маршрутам" FontSize="10" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,5,0,0"/>
+            </StackPanel>
+          </Border>
         </StackPanel>
 
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,4">
@@ -207,7 +196,7 @@
 
       <!-- Верхний заголовок и кнопки управления окном -->
       <DockPanel Grid.Row="0" LastChildFill="False">
-        <TextBlock x:Name="PageTitle" Text="Обзор" FontSize="15" Foreground="{StaticResource Muted}" VerticalAlignment="Center" MouseLeftButtonDown="Window_DragMove"/>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock x:Name="PageTitle" Text="Обзор" FontSize="15" Foreground="{StaticResource Muted}" VerticalAlignment="Center" MouseLeftButtonDown="Window_DragMove"/><Button x:Name="PortalMapBackButton" Content="  ◈  Карта миров" Visibility="Collapsed" Background="{DynamicResource AccentSurfaceSoft}" BorderBrush="{DynamicResource SurfaceBorder}" Foreground="{DynamicResource Accent}" Padding="11,6" FontSize="12" Margin="16,0,0,0" Click="GoHome_Click" ToolTip="Вернуться к выбору раздела"/></StackPanel>
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
           <Button Content="–" Style="{StaticResource CaptionButton}" ToolTip="Свернуть" Click="Minimize_Click"/>
           <Button Content="□" Style="{StaticResource CaptionButton}" ToolTip="Развернуть или восстановить" Click="Maximize_Click"/>
@@ -223,27 +212,27 @@
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="0,12,10,12">
 
-              <Border Background="#15231D" BorderBrush="#304638" BorderThickness="1" CornerRadius="22" Padding="24" Margin="0,0,0,16" ClipToBounds="True">
+              <Border Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="22" Padding="24" Margin="0,0,0,16" ClipToBounds="True">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="260"/></Grid.ColumnDefinitions>
                   <StackPanel VerticalAlignment="Center" Margin="2,0,8,0">
-                    <Border Background="#21392C" CornerRadius="6" Padding="9,4" HorizontalAlignment="Left">
-                      <TextBlock Text="KS  /  PLAY BEYOND DEFAULT" FontSize="10" FontWeight="Bold" Foreground="#9BE8BA"/>
+                    <Border Background="{DynamicResource AccentSurfaceSoft}" CornerRadius="6" Padding="9,4" HorizontalAlignment="Left">
+                      <TextBlock Text="KS  /  PLAY BEYOND DEFAULT" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
                     </Border>
                     <TextBlock FontSize="30" FontWeight="Bold" LineHeight="34" Margin="0,12,0,6"><Run Text="Твой следующий мир"/><LineBreak/><Run Text="начинается здесь."/></TextBlock>
-                    <TextBlock Text="Выбери сборку, добавь любимые моды и запускай Minecraft в один клик." Foreground="#B6C9BE" FontSize="13" TextWrapping="Wrap" MaxWidth="570"/>
+                    <TextBlock Text="Выбери сборку, добавь любимые моды и запускай Minecraft в один клик." Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap" MaxWidth="570" HorizontalAlignment="Left" TextAlignment="Left"/>
                     <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                      <Button Content="🧩  Найти свою сборку" Background="#8AE2AB" Foreground="#111713" BorderBrush="#8AE2AB" FontWeight="Bold" Padding="15,9" Margin="0,0,8,0" Click="Mods_Click"/>
-                      <Button Content="＋  Собрать с нуля" Background="#20332A" Foreground="#D9F5E3" BorderBrush="#42614D" Padding="15,9" Click="GoToLibrary_Click"/>
+                      <Button Content="✦  Найти свою сборку" Background="{DynamicResource Accent}" Foreground="#FFFFFF" BorderBrush="{DynamicResource Accent}" FontWeight="Bold" Padding="15,9" Margin="0,0,8,0" Click="Mods_Click"/>
+                      <Button Content="＋  Собрать с нуля" Background="{DynamicResource AccentSurfaceSoft}" Foreground="{DynamicResource Accent}" BorderBrush="{DynamicResource SurfaceBorder}" Padding="15,9" Click="GoToLibrary_Click"/>
                     </StackPanel>
                   </StackPanel>
                   <Grid Grid.Column="1" MinHeight="170" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Ellipse Width="170" Height="170" Stroke="#43795A" StrokeThickness="1" Opacity="0.55"/>
-                    <Ellipse Width="132" Height="132" Stroke="#67C58B" StrokeThickness="1" Opacity="0.72" RenderTransformOrigin="0.5,0.5"><Ellipse.RenderTransform><RotateTransform Angle="-28"/></Ellipse.RenderTransform></Ellipse>
-                    <Ellipse Width="94" Height="94" Stroke="#8CE3AA" StrokeThickness="2" Opacity="0.75"/>
-                    <Ellipse Width="58" Height="58" Fill="#8AE2AB" Opacity="0.16"/>
-                    <Border Width="50" Height="50" CornerRadius="16" Background="#8AE2AB" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><Border.RenderTransform><RotateTransform Angle="45"/></Border.RenderTransform><TextBlock Text="KS" Foreground="#102016" FontSize="18" FontWeight="Black" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><RotateTransform Angle="-45"/></TextBlock.RenderTransform></TextBlock></Border>
-                    <Border Background="#0C1611" BorderBrush="#355440" BorderThickness="1" CornerRadius="7" Padding="8,4" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,2"><TextBlock Text="WORLD READY" FontSize="9" FontWeight="Bold" Foreground="#9BE8BA"/></Border>
+                    <Ellipse Width="170" Height="170" Stroke="{DynamicResource Accent}" StrokeThickness="1" Opacity="0.55"/>
+                    <Ellipse Width="132" Height="132" Stroke="{DynamicResource Accent}" StrokeThickness="1" StrokeDashArray="2 3" Opacity="0.72" RenderTransformOrigin="0.5,0.5"><Ellipse.RenderTransform><RotateTransform Angle="-28"/></Ellipse.RenderTransform></Ellipse>
+                    <Ellipse Width="94" Height="94" Stroke="{DynamicResource Accent}" StrokeThickness="2" Opacity="0.75"/>
+                    <Ellipse Width="58" Height="58" Fill="{DynamicResource Accent}" Opacity="0.16"/>
+                    <Border Width="50" Height="50" CornerRadius="16" Background="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><Border.RenderTransform><RotateTransform Angle="45"/></Border.RenderTransform><TextBlock Text="KS" Foreground="#FFFFFF" FontSize="18" FontWeight="Black" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><RotateTransform Angle="-45"/></TextBlock.RenderTransform></TextBlock></Border>
+                    <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="7" Padding="8,4" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,2"><TextBlock Text="WORLD READY" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource Accent}"/></Border>
                   </Grid>
                 </Grid>
               </Border>
@@ -283,6 +272,23 @@
                   <!-- Кнопка перехода в библиотеку для детальной настройки -->
                   <Button Content="📚  Библиотека ➔" Background="#18251F" Foreground="{DynamicResource Accent}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" Padding="14,10" FontSize="13" FontWeight="SemiBold" Cursor="Hand" DockPanel.Dock="Right" VerticalAlignment="Center" Click="GoToLibrary_Click" ToolTip="Открыть библиотеку для настройки модов, ядер и создания новых сборок"/>
                 </DockPanel>
+              </Border>
+
+              <Border Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="22" Padding="20" Margin="0,18,0,0">
+                <StackPanel>
+                  <DockPanel Margin="2,0,2,14">
+                    <StackPanel><TextBlock Text="KS WORLDS  /  ТВОЙ МАРШРУТ" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><TextBlock Text="Куда отправимся?" FontSize="23" FontWeight="Bold" Margin="0,4,0,0"/></StackPanel>
+                    <TextBlock Text="ШЕСТЬ ЗОН · ОДИН СТАРТ" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Muted}" VerticalAlignment="Center" DockPanel.Dock="Right"/>
+                  </DockPanel>
+                  <UniformGrid Columns="3">
+                    <Button Tag="1" Click="PortalNavigate_Click" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" Padding="15" Margin="0,0,10,10" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><StackPanel><TextBlock Text="01   /   BUILD" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><TextBlock Text="📚" FontSize="27" Margin="0,8,0,2"/><TextBlock Text="Библиотека" FontSize="17" FontWeight="Bold"/><TextBlock Text="Твои сборки и игровые профили" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Button>
+                    <Button Tag="2" Click="PortalNavigate_Click" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" Padding="15" Margin="0,0,10,10" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><StackPanel><TextBlock Text="02   /   DISCOVER" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><TextBlock Text="✦" FontSize="27" Margin="0,8,0,2"/><TextBlock Text="Открытия" FontSize="17" FontWeight="Bold"/><TextBlock Text="Моды и ресурспаки для нового опыта" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Button>
+                    <Button Tag="3" Click="PortalNavigate_Click" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" Padding="15" Margin="0,0,0,10" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><StackPanel><TextBlock Text="03   /   IDENTITY" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><TextBlock Text="◉" FontSize="27" Margin="0,8,0,2"/><TextBlock Text="Профили" FontSize="17" FontWeight="Bold"/><TextBlock Text="Выбери, кем войти в свой мир" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Button>
+                    <Button Tag="5" Click="PortalNavigate_Click" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" Padding="15" Margin="0,0,10,0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><StackPanel><TextBlock Text="04   /   PARTY" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><TextBlock Text="♧" FontSize="27" Margin="0,8,0,2"/><TextBlock Text="Команда" FontSize="17" FontWeight="Bold"/><TextBlock Text="Друзья и совместные приключения" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Button>
+                    <Button Tag="6" Click="PortalNavigate_Click" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" Padding="15" Margin="0,0,10,0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><StackPanel><TextBlock Text="05   /   MULTIPLAYER" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><TextBlock Text="⌁" FontSize="27" Margin="0,8,0,2"/><TextBlock Text="Серверы" FontSize="17" FontWeight="Bold"/><TextBlock Text="Подключайся или создай свой" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Button>
+                    <Button Tag="4" Click="PortalNavigate_Click" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" Padding="15" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><StackPanel><TextBlock Text="06   /   CONTROL" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><TextBlock Text="⚙" FontSize="27" Margin="0,8,0,2"/><TextBlock Text="Настройка мира" FontSize="17" FontWeight="Bold"/><TextBlock Text="Оформи лаунчер под себя" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Button>
+                  </UniformGrid>
+                </StackPanel>
               </Border>
 
               <!-- 2. Быстрые настройки -->
@@ -428,16 +434,16 @@
         <TabItem Header="Библиотека">
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="12">
-              <Border Background="#15231D" BorderBrush="#304638" BorderThickness="1" CornerRadius="18" Padding="20" Margin="0,0,0,18">
+              <Border Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="18" Padding="20" Margin="0,0,0,18">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
-                    <TextBlock Text="BUILD WORKSHOP  /  МОЯ КОЛЛЕКЦИЯ" FontSize="10" FontWeight="Bold" Foreground="#8BE2AA"/>
+                    <TextBlock Text="BUILD WORKSHOP  /  МОЯ КОЛЛЕКЦИЯ" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
                     <TextBlock Text="Мастерская миров" FontSize="26" FontWeight="Bold" Margin="0,6,0,3"/>
                     <TextBlock Text="Собери свой Minecraft из версий, модов и настроек — каждая сборка живёт отдельно." Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap"/>
                   </StackPanel>
-                  <Border Grid.Column="1" Background="#102018" BorderBrush="#355440" BorderThickness="1" CornerRadius="12" Padding="13,10" VerticalAlignment="Center" Margin="16,0,0,0">
-                    <StackPanel><TextBlock Text="СОЗДАЙ" FontSize="9" FontWeight="Bold" Foreground="#89B99A"/><TextBlock Text="свой игровой набор" FontSize="12" FontWeight="SemiBold" Foreground="#D5F0DF" Margin="0,3,0,0"/></StackPanel>
+                  <Border Grid.Column="1" Background="{DynamicResource AccentSurfaceSoft}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="13,10" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <StackPanel><TextBlock Text="СОЗДАЙ" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><TextBlock Text="свой игровой набор" FontSize="12" FontWeight="SemiBold" Foreground="#F4F7F5" Margin="0,3,0,0"/></StackPanel>
                   </Border>
                 </Grid>
               </Border>
@@ -573,16 +579,16 @@
             </Grid.RowDefinitions>
 
             <StackPanel>
-              <Border Background="#15231D" BorderBrush="#304638" BorderThickness="1" CornerRadius="18" Padding="18" Margin="0,0,0,12">
+              <Border Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="18" Padding="18" Margin="0,0,0,12">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
-                    <TextBlock Text="DISCOVERY DECK  /  MODRINTH × CURSEFORGE" FontSize="10" FontWeight="Bold" Foreground="#8BE2AA"/>
+                    <TextBlock Text="DISCOVERY DECK  /  MODRINTH × CURSEFORGE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
                     <TextBlock Text="Открой свой стиль игры" FontSize="25" FontWeight="Bold" Margin="0,6,0,3"/>
                     <TextBlock Text="Выбери проект, изучи совместимые версии и установи нужную в выбранную сборку." Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="13"/>
                   </StackPanel>
-                  <Border Grid.Column="1" Background="#102018" BorderBrush="#355440" BorderThickness="1" CornerRadius="12" Padding="13,10" VerticalAlignment="Center" Margin="16,0,0,0">
-                    <StackPanel><TextBlock Text="ВЕРСИЯ + ЯДРО" FontSize="9" FontWeight="Bold" Foreground="#89B99A"/><TextBlock Text="подбираются вместе" FontSize="12" FontWeight="SemiBold" Foreground="#D5F0DF" Margin="0,3,0,0"/></StackPanel>
+                  <Border Grid.Column="1" Background="{DynamicResource AccentSurfaceSoft}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="13,10" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <StackPanel><TextBlock Text="ВЕРСИЯ + ЯДРО" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><TextBlock Text="подбираются вместе" FontSize="12" FontWeight="SemiBold" Foreground="#F4F7F5" Margin="0,3,0,0"/></StackPanel>
                   </Border>
                 </Grid>
               </Border>
@@ -897,7 +903,7 @@
                     <DockPanel LastChildFill="False">
                       <TextBlock Text="ОБНОВЛЕНИЕ ЛАУНЧЕРА" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                       <Border Background="#1A2D23" BorderBrush="#2F4C3B" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Версия v0.4.6" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
+                        <TextBlock Text="Версия v0.4.7" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="Bold"/>
                       </Border>
                     </DockPanel>
                     <TextBlock x:Name="UpdateStatusText" Text="Обновляйте лаунчер в 1 клик прямо из настроек без необходимости повторно скачивать установщик." 
@@ -960,7 +966,7 @@
                     <TextBlock Text="Прозрачность окон и панелей · делает фон лаунчера видимым" Foreground="{StaticResource Muted}"/>
                     <TextBlock x:Name="PanelOpacityValueLabel" Text="85%" Foreground="{DynamicResource Accent}" FontWeight="Bold" DockPanel.Dock="Right"/>
                   </DockPanel>
-                  <Slider x:Name="PanelOpacitySlider" Minimum="0.15" Maximum="1.00" Value="0.85" ValueChanged="PanelOpacity_Changed"/>
+                  <Slider x:Name="PanelOpacitySlider" Minimum="0.40" Maximum="1.00" Value="0.85" ValueChanged="PanelOpacity_Changed"/>
                 </StackPanel>
               </Border>
 
@@ -1081,27 +1087,25 @@
             <StackPanel Margin="0,12,10,12">
               <!-- Заголовок и мой Friend ID -->
               <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="16" Padding="20">
-                <DockPanel LastChildFill="False">
-                  <StackPanel>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0">
                     <TextBlock Text="KS Friends" FontSize="22" FontWeight="Bold"/>
                     <TextBlock Text="Добавляйте друзей по ID (KS-12345678) или вставляйте код приглашения KSINV:... — работает с любыми аккаунтами и из любой страны." Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,10"/>
-                    <StackPanel Orientation="Horizontal">
+                    <WrapPanel>
                       <Border Background="#0E1412" BorderBrush="#293630" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,8,0">
-                        <StackPanel Orientation="Horizontal">
-                          <TextBlock Text="Мой ID: " Foreground="{StaticResource Muted}" FontSize="13"/>
-                          <TextBlock x:Name="MyFriendCodeText" Text="KS-00000000" FontWeight="Bold" Foreground="{DynamicResource Accent}" FontSize="13"/>
-                        </StackPanel>
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="Мой ID: " Foreground="{StaticResource Muted}" FontSize="13"/><TextBlock x:Name="MyFriendCodeText" Text="KS-00000000" FontWeight="Bold" Foreground="{DynamicResource Accent}" FontSize="13"/></StackPanel>
                       </Border>
                       <Border Background="#0E1412" BorderBrush="#293630" BorderThickness="1" CornerRadius="8" Padding="10,6">
                         <TextBlock x:Name="MyFriendSystemText" Text="Система: Offline" Foreground="#F4F7F5" FontSize="13"/>
                       </Border>
-                    </StackPanel>
+                    </WrapPanel>
                   </StackPanel>
-                  <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                    <Button Content="🔄 Обновить" Padding="12,9" Margin="0,0,8,0" Click="RefreshFriends_Click" ToolTip="Обновить статусы друзей (в сети / не в сети)"/>
-                    <Button Content="📋 Скопировать мой ID" Padding="12,9" Click="CopyMyFriendCode_Click"/>
-                  </StackPanel>
-                </DockPanel>
+                  <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" MaxWidth="300">
+                    <Button Content="🔄 Обновить" Padding="12,9" Margin="0,0,8,6" Click="RefreshFriends_Click" ToolTip="Обновить статусы друзей (в сети / не в сети)"/>
+                    <Button Content="📋 Скопировать мой ID" Padding="12,9" Margin="0,0,0,6" Click="CopyMyFriendCode_Click"/>
+                  </WrapPanel>
+                </Grid>
               </Border>
 
               <!-- Входящие приглашения в игру / сборку -->
@@ -1280,73 +1284,28 @@
                     </StackPanel>
                   </DockPanel>
 
-                  <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
-                    <StackPanel Width="220" Margin="0,0,10,8">
-                      <TextBlock Text="Название сервера" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                      <TextBox x:Name="ServerNameBox" Text="Сервер с друзьями"/>
-                    </StackPanel>
-                    <StackPanel Width="140" Margin="0,0,10,8">
-                      <TextBlock Text="Версия MC" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                      <ComboBox x:Name="ServerVersionBox" DisplayMemberPath="Id"/>
-                    </StackPanel>
-                    <StackPanel Width="120" Margin="0,0,10,8">
-                      <TextBlock Text="Ядро" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                      <ComboBox x:Name="ServerCoreBox" SelectedIndex="0">
-                        <ComboBoxItem Content="Vanilla" Tag="vanilla"/>
-                        <ComboBoxItem Content="Paper" Tag="paper"/>
-                        <ComboBoxItem Content="Fabric" Tag="fabric"/>
-                      </ComboBox>
-                    </StackPanel>
-                    <StackPanel Width="165" Margin="0,0,10,8">
-                      <TextBlock Text="Оперативка (ОЗУ)" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                      <ComboBox x:Name="ServerRamBox" SelectedIndex="0">
-                        <ComboBoxItem Content="2 ГБ (2048 МБ)" Tag="2048"/>
-                        <ComboBoxItem Content="4 ГБ (4096 МБ)" Tag="4096"/>
-                        <ComboBoxItem Content="6 ГБ (6144 МБ)" Tag="6144"/>
-                        <ComboBoxItem Content="8 ГБ (8192 МБ)" Tag="8192"/>
-                      </ComboBox>
-                    </StackPanel>
-                    <StackPanel Width="90" Margin="0,0,10,8">
-                      <TextBlock Text="Порт" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                      <TextBox x:Name="ServerPortBox" Text="25565"/>
-                    </StackPanel>
-                    <StackPanel Width="220" Margin="0,0,10,8">
-                      <TextBlock Text="Описание (MOTD)" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                      <TextBox x:Name="ServerMotdBox" Text="Локальный сервер KS Launcher"/>
-                    </StackPanel>
-                    <StackPanel Width="90" Margin="0,0,10,8">
-                      <TextBlock Text="Слоты" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                      <TextBox x:Name="ServerMaxPlayersBox" Text="20"/>
-                    </StackPanel>
-                    <StackPanel Width="140" Margin="0,0,10,8">
-                      <TextBlock Text="Режим игры" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                      <ComboBox x:Name="ServerGamemodeBox" SelectedIndex="0">
-                        <ComboBoxItem Content="Выживание" Tag="survival"/>
-                        <ComboBoxItem Content="Креатив" Tag="creative"/>
-                        <ComboBoxItem Content="Приключение" Tag="adventure"/>
-                      </ComboBox>
-                    </StackPanel>
-                    <StackPanel Width="140" Margin="0,0,10,8">
-                      <TextBlock Text="Сложность" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                      <ComboBox x:Name="ServerDifficultyBox" SelectedIndex="2">
-                        <ComboBoxItem Content="Мирная" Tag="peaceful"/>
-                        <ComboBoxItem Content="Лёгкая" Tag="easy"/>
-                        <ComboBoxItem Content="Нормальная" Tag="normal"/>
-                        <ComboBoxItem Content="Сложная" Tag="hard"/>
-                      </ComboBox>
-                    </StackPanel>
-                  </WrapPanel>
+                  <UniformGrid Columns="3" Margin="0,0,0,8">
+                    <StackPanel Margin="0,0,10,10"><TextBlock Text="Название сервера" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/><TextBox x:Name="ServerNameBox" Text="Сервер с друзьями"/></StackPanel>
+                    <StackPanel Margin="0,0,10,10"><TextBlock Text="Версия MC" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/><ComboBox x:Name="ServerVersionBox" DisplayMemberPath="Id"/></StackPanel>
+                    <StackPanel Margin="0,0,0,10"><TextBlock Text="Ядро" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/><ComboBox x:Name="ServerCoreBox" SelectedIndex="0"><ComboBoxItem Content="Vanilla" Tag="vanilla"/><ComboBoxItem Content="Paper" Tag="paper"/><ComboBoxItem Content="Fabric" Tag="fabric"/></ComboBox></StackPanel>
+                    <StackPanel Margin="0,0,10,10"><TextBlock Text="Оперативка (ОЗУ)" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/><ComboBox x:Name="ServerRamBox" SelectedIndex="0"><ComboBoxItem Content="2 ГБ (2048 МБ)" Tag="2048"/><ComboBoxItem Content="4 ГБ (4096 МБ)" Tag="4096"/><ComboBoxItem Content="6 ГБ (6144 МБ)" Tag="6144"/><ComboBoxItem Content="8 ГБ (8192 МБ)" Tag="8192"/></ComboBox></StackPanel>
+                    <StackPanel Margin="0,0,10,10"><TextBlock Text="Порт" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/><TextBox x:Name="ServerPortBox" Text="25565"/></StackPanel>
+                    <StackPanel Margin="0,0,0,10"><TextBlock Text="Описание (MOTD)" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/><TextBox x:Name="ServerMotdBox" Text="Локальный сервер KS Launcher"/></StackPanel>
+                    <StackPanel Margin="0,0,10,10"><TextBlock Text="Слоты" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/><TextBox x:Name="ServerMaxPlayersBox" Text="20"/></StackPanel>
+                    <StackPanel Margin="0,0,10,10"><TextBlock Text="Режим игры" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/><ComboBox x:Name="ServerGamemodeBox" SelectedIndex="0"><ComboBoxItem Content="Выживание" Tag="survival"/><ComboBoxItem Content="Креатив" Tag="creative"/><ComboBoxItem Content="Приключение" Tag="adventure"/></ComboBox></StackPanel>
+                    <StackPanel Margin="0,0,0,10"><TextBlock Text="Сложность" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/><ComboBox x:Name="ServerDifficultyBox" SelectedIndex="2"><ComboBoxItem Content="Мирная" Tag="peaceful"/><ComboBoxItem Content="Лёгкая" Tag="easy"/><ComboBoxItem Content="Нормальная" Tag="normal"/><ComboBoxItem Content="Сложная" Tag="hard"/></ComboBox></StackPanel>
+                  </UniformGrid>
 
-                  <DockPanel LastChildFill="False">
-                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                      <CheckBox x:Name="ServerPvpBox" Content="PvP" IsChecked="True" Margin="0,0,16,0"/>
-                      <CheckBox x:Name="ServerWhitelistBox" Content="Белый список (Whitelist)" IsChecked="False" Margin="0,0,16,0"/>
-                      <CheckBox x:Name="ServerExternalAccessBox" Content="Разрешить подключение из интернета (UPnP)" IsChecked="False" Margin="0,0,16,0" ToolTip="Открывает порт сервера на роутере, пока этот сервер запущен."/>
-                      <CheckBox x:Name="ServerOnlineModeBox" Content="Проверять лицензию Microsoft (online-mode)" IsChecked="True" Margin="0,0,16,0" ToolTip="Если выключить, можно заходить с KS/Offline/Ely.by, но имена игроков на сервере не подтверждаются."/>
-                      <TextBlock Text="Offline mode позволяет выдавать себя за другое имя. Отключайте проверку только если это действительно нужно." FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <StackPanel Margin="0,4,0,0">
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,5">
+                      <CheckBox x:Name="ServerPvpBox" Content="PvP" IsChecked="True" Margin="0,0,16,8"/>
+                      <CheckBox x:Name="ServerWhitelistBox" Content="Белый список (Whitelist)" IsChecked="False" Margin="0,0,16,8"/>
+                      <CheckBox x:Name="ServerExternalAccessBox" Content="Разрешить подключение из интернета (UPnP)" IsChecked="False" Margin="0,0,16,8" ToolTip="Открывает порт сервера на роутере, пока этот сервер запущен."/>
+                      <CheckBox x:Name="ServerOnlineModeBox" Content="Проверять лицензию Microsoft (online-mode)" IsChecked="True" Margin="0,0,16,8" ToolTip="Если выключить, можно заходить с KS/Offline/Ely.by, но имена игроков на сервере не подтверждаются."/>
                     </WrapPanel>
-                    <Button Content="+ Создать сервер" Background="{DynamicResource Accent}" Foreground="#FFFFFF" BorderBrush="{DynamicResource Accent}" Padding="16,10" DockPanel.Dock="Right" Click="CreateLocalServer_Click"/>
-                  </DockPanel>
+                    <TextBlock Text="Offline mode позволяет выдавать себя за другое имя. Отключайте проверку только если это действительно нужно." FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                    <Button Content="＋ Создать сервер" HorizontalAlignment="Right" Background="{DynamicResource Accent}" Foreground="#FFFFFF" BorderBrush="{DynamicResource Accent}" Padding="16,10" Click="CreateLocalServer_Click"/>
+                  </StackPanel>
                 </StackPanel>
               </Border>
 
@@ -1402,7 +1361,7 @@
                       <Button Content="💾 Применить ОЗУ" Padding="10,7" FontSize="12" Margin="0,0,8,4" Click="SaveSelectedServerSettings_Click"/>
                     </WrapPanel>
 
-                    <TextBox x:Name="ServerConsoleBox" Height="220" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                    <TextBox x:Name="ServerConsoleBox" Height="170" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                              FontFamily="Consolas" FontSize="12" Background="#090D0B" Foreground="#D1FAE5" Padding="10" Margin="0,0,0,8"/>
 
                     <Grid>

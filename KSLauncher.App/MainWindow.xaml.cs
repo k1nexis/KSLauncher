@@ -77,7 +77,7 @@ public partial class MainWindow : Window
     private string? _selectedJavaPath;
     private string _elyWorkerUrl = "https://kslauncher-api.nerck522.workers.dev/";
 
-    private const string CurrentVersion = "0.4.6";
+    private const string CurrentVersion = "0.4.7";
     private const string GitHubReleasesApi = "https://api.github.com/repos/k1nexis/KSLauncher/releases/latest";
     private DateTime? _updateSnoozeUntil;
 
@@ -228,7 +228,7 @@ public partial class MainWindow : Window
         try
         {
             using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.6");
+            client.DefaultRequestHeaders.Add("User-Agent", "KSLauncher/0.4.7");
             string? serverIp = null;
             string serverName = "KS Network · Выживание";
             string serverDesc = "Официальный сервер KS Network";
@@ -408,9 +408,10 @@ public partial class MainWindow : Window
             BackgroundScrim.Opacity = _backgroundDim;
             if (BackgroundDimValueLabel != null) BackgroundDimValueLabel.Text = $"{(int)(_backgroundDim * 100)}%";
 
-            _panelOpacity = settings?.PanelOpacity is >= 0.15 and <= 1.0 ? settings.PanelOpacity : 0.85;
+            _panelOpacity = settings?.PanelOpacity is >= 0.15 and <= 1.0 ? Math.Clamp(settings.PanelOpacity, 0.40, 1.0) : 0.85;
             if (PanelOpacitySlider != null) PanelOpacitySlider.Value = _panelOpacity;
             if (PanelOpacityValueLabel != null) PanelOpacityValueLabel.Text = $"{(int)(_panelOpacity * 100)}%";
+            ApplyAccentTheme();
 
             if (!string.IsNullOrWhiteSpace(settings?.GameDirectory))
             {
@@ -1736,7 +1737,7 @@ del ""%~f0"" >nul 2>&1
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.6");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KSLauncher/0.4.7");
 
             foreach (var jar in jars)
             {
@@ -2888,17 +2889,23 @@ del ""%~f0"" >nul 2>&1
     private void Friends_Click(object sender, RoutedEventArgs e) => NavigateTo(5);
     private void Servers_Click(object sender, RoutedEventArgs e) => NavigateTo(6);
     private void GoHome_Click(object sender, RoutedEventArgs e) => NavigateTo(0);
+    private void PortalNavigate_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button && int.TryParse(button.Tag?.ToString(), out var index) && index is >= 1 and <= 6)
+            NavigateTo(index);
+    }
     private void NavigateTo(int index) => MainTabs.SelectedIndex = index;
 
     private void MainTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.OriginalSource, MainTabs) || MainTabs.SelectedItem is not TabItem item) return;
         UpdatePageTitle();
+        if (PortalMapBackButton is not null)
+            PortalMapBackButton.Visibility = MainTabs.SelectedIndex == 0 ? Visibility.Collapsed : Visibility.Visible;
         Dispatcher.BeginInvoke(new Action(() =>
         {
             LocalizationService.ApplyVisualOnly(this, _gameLanguage);
         }), System.Windows.Threading.DispatcherPriority.Loaded);
-        RefreshNavigationTileStyles();
         if (MainTabs.SelectedIndex == 1) LoadLibraryInstances();
         if (MainTabs.SelectedIndex == 2)
         {
@@ -2918,29 +2925,6 @@ del ""%~f0"" >nul 2>&1
     {
         if (e.ClickCount == 2) { ToggleMaximize(); return; }
         if (e.LeftButton == MouseButtonState.Pressed) DragMove();
-    }
-
-    private void NavigationTile_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is Button button && int.TryParse(button.Tag?.ToString(), out var index) && index >= 0 && index < MainTabs.Items.Count)
-        {
-            NavigateTo(index);
-            e.Handled = true;
-        }
-    }
-
-    private void RefreshNavigationTileStyles()
-    {
-        if (MainTabs is null) return;
-        var buttons = new[] { NavHomeButton, NavLibraryButton, NavModsButton, NavAccountsButton, NavSettingsButton, NavFriendsButton, NavServersButton };
-        for (var i = 0; i < buttons.Length; i++)
-        {
-            var button = buttons[i];
-            if (button is null) continue;
-            var selected = i == MainTabs.SelectedIndex;
-            button.SetResourceReference(Control.BackgroundProperty, selected ? "NavSelectedSurface" : "NavTileSurface");
-            button.SetResourceReference(Control.BorderBrushProperty, selected ? "Accent" : "SurfaceBorder");
-        }
     }
 
     private void RamSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -3353,16 +3337,11 @@ del ""%~f0"" >nul 2>&1
         Resources["SurfaceBorder"] = border;
         Resources["AccentSurfaceSoft"] = new SolidColorBrush(TintSurface(Color.FromRgb(22, 32, 36), surfaceAccent, 0.34, 235));
         Resources["AccentSurfaceHover"] = new SolidColorBrush(TintSurface(Color.FromRgb(28, 42, 46), surfaceAccent, 0.45, 248));
-        Resources["NavTileSurface"] = new SolidColorBrush(Color.FromArgb(0xB5, 12, 18, 27));
-        Resources["NavSelectedSurface"] = _gradientAccent
-            ? new LinearGradientBrush(Color.FromArgb(0x58, primary.R, primary.G, primary.B), Color.FromArgb(0x58, secondary.R, secondary.G, secondary.B), 0)
-            : new SolidColorBrush(Color.FromArgb(0x58, primary.R, primary.G, primary.B));
         Background = surfaceBase;
         BackgroundScrim.Background = new SolidColorBrush(TintSurface(Color.FromRgb(10, 14, 16), surfaceAccent, 0.30));
         Resources["LogoAccent"] = new SolidColorBrush(primary);
         Resources["LogoSecondary"] = new SolidColorBrush(secondary);
         UpdateLauncherIcon(primary, secondary);
-        RefreshNavigationTileStyles();
         UpdateFxHost();
     }
 
@@ -3630,12 +3609,6 @@ del ""%~f0"" >nul 2>&1
         FriendsCountText.Text = LocalizationService.T(_gameLanguage,
             $"{sortedFriends.Count} друз. • {onlineCount} в сети",
             $"{sortedFriends.Count} friends • {onlineCount} online");
-        if (NavFriendsButton != null)
-        {
-            NavFriendsCountText.Text = incoming.Count.ToString();
-            NavFriendsCountBadge.Visibility = incoming.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
-
         SetFriendsSubTab(_friendsSubTabIndex);
 
         var invites = _friends.PendingInvites;

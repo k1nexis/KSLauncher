@@ -20,6 +20,8 @@ public sealed record SavedAccount(
         "microsoft" => $"{Username}.ms",
         _ => $"{Username}.offline"
     };
+
+    public override string ToString() => DisplayName;
 }
 
 public sealed class AccountManager
